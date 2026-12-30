@@ -41,7 +41,7 @@ Column {
     id: picker
 
     /// The currently persisted mode.
-    property string current: "local"
+    property string current: "explore"
 
     /// Modes this build can actually start. Anything not listed is offered but
     /// annotated as unavailable.
