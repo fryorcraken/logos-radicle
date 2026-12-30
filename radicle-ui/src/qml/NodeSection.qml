@@ -88,7 +88,9 @@ ColumnLayout {
 
     spacing: Theme.gap
 
-    component Act: Button {
+    // Named with "Button" in it because sitometres finds a control by its type
+    // name: as `Act`, a click on Stop landed on a neighbour instead.
+    component ActButton: Button {
         id: act
         opacity: enabled ? 1.0 : 0.5
         contentItem: Text {
@@ -163,7 +165,7 @@ ColumnLayout {
         visible: section.canStartHere || section.running
         spacing: Theme.gapSm
 
-        Act {
+        ActButton {
             id: startButton
             objectName: "nodeStartOrRestart"
             visible: section.canStartHere
@@ -173,7 +175,7 @@ ColumnLayout {
             onClicked: section.startOrRestart()
         }
 
-        Act {
+        ActButton {
             objectName: "nodeStop"
             visible: section.running
             enabled: !!section.control && !section.busy
