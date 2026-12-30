@@ -616,6 +616,9 @@ public:
     /**
      * Search/list repos the seed replicates. `query` may be empty for all.
      * -> {"items":[<repo>],"page":N,"hasMore":bool}
+     *
+     * A repo found by a search has no `meta` and no `refs`, because the seed
+     * does not send them. `remoteGetRepo` has both.
      */
     std::string remoteListRepos(const std::string& query, int64_t page, int64_t perPage);
 

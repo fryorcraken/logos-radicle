@@ -42,6 +42,42 @@ std::string encodePath(const std::string& path)
     return out;
 }
 
+std::string trimSpaces(const std::string& s)
+{
+    const char* spaces = " \t\r\n";
+    const auto first = s.find_first_not_of(spaces);
+    if (first == std::string::npos) return {};
+    return s.substr(first, s.find_last_not_of(spaces) - first + 1);
+}
+
+std::string toLowerAscii(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return c < 0x80 ? static_cast<char>(std::tolower(c)) : static_cast<char>(c);
+    });
+    return s;
+}
+
+/// The seed's search describes a repository differently from every other
+/// endpoint: a payload is bare rather than under `data`, and `seeding` is
+/// called `seeds`. A view reads one shape, so give it that one.
+nlohmann::json repoFromSearchHit(nlohmann::json hit)
+{
+    if (!hit.is_object()) return hit;
+
+    if (hit.contains("payloads") && hit["payloads"].is_object()) {
+        for (auto& payload : hit["payloads"]) {
+            if (payload.is_object() && !payload.contains("data"))
+                payload = nlohmann::json{{"data", std::move(payload)}};
+        }
+    }
+    if (hit.contains("seeds") && !hit.contains("seeding")) {
+        hit["seeding"] = std::move(hit["seeds"]);
+        hit.erase("seeds");
+    }
+    return hit;
+}
+
 } // namespace
 
 nlohmann::json makeError(const std::string& msg)
@@ -186,10 +222,27 @@ nlohmann::json SeedClient::probe()
 
 nlohmann::json SeedClient::listRepos(const std::string& query, int64_t page, int64_t perPage)
 {
-    std::string path = "/repos?page=" + std::to_string(page)
-                     + "&perPage=" + std::to_string(perPage);
-    if (!query.empty()) path += "&query=" + urlEncode(query);
-    return getJson(path);
+    const std::string paging = "page=" + std::to_string(page)
+                             + "&perPage=" + std::to_string(perPage);
+    const std::string wanted = trimSpaces(query);
+    if (wanted.empty()) return getJson("/repos?" + paging);
+
+    nlohmann::json hits = searchRepos(wanted, paging);
+
+    // The seed matches case exactly, so "Heartwood" does not find "heartwood".
+    const std::string lower = toLowerAscii(wanted);
+    if (hits.is_array() && hits.empty() && lower != wanted)
+        hits = searchRepos(lower, paging);
+    return hits;
+}
+
+nlohmann::json SeedClient::searchRepos(const std::string& query, const std::string& paging)
+{
+    // `/repos` accepts a `query` parameter and ignores it.
+    nlohmann::json hits = getJson("/repos/search?q=" + urlEncode(query) + "&" + paging);
+    if (!hits.is_array()) return hits;
+    for (auto& hit : hits) hit = repoFromSearchHit(std::move(hit));
+    return hits;
 }
 
 nlohmann::json SeedClient::getRepo(const std::string& rid)
