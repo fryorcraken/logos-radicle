@@ -1,5 +1,6 @@
 #include <logos_test.h>
 
+#include "embedded_node.h"
 #include "node_config.h"
 #include "radicle_impl.h"
 #include "seed_client.h"
@@ -14,6 +15,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <system_error>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -2608,6 +2610,53 @@ LOGOS_TEST(a_too_long_socket_is_reported_before_a_start_is_attempted)
     // it win here would replace the one message that names the cap with one that
     // does not — the exact substitution this ordering exists to prevent.
     LOGOS_ASSERT_TRUE(error.find("no signing key") == std::string::npos);
+}
+
+LOGOS_TEST(unloading_the_module_stops_the_node_and_frees_its_socket)
+{
+    // The host runs `aboutToUnload` and then ends the module's process. A node
+    // still running at that point dies without unlinking its control socket.
+    ScopedXdgDataHome xdg("node-unload");
+
+    // Short and unique: the default lands under the scratch data dir, which can
+    // exceed the socket length cap, and a parallel run must not share it.
+    const std::string socket = "/tmp/rad-unload-" + std::to_string(::getpid()) + ".sock";
+    std::filesystem::remove(socket);
+
+    struct StopOnExit {
+        ~StopOnExit() { radicle::EmbeddedNode::stop(); }
+    } stopOnExit;
+
+    const auto path = scratchSettingsPath("node-unload");
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{}, SettingsStore{path});
+    impl.setSetting("radSocket", socket);
+    impl.setSetting("mode", "embedded");
+    LOGOS_ASSERT_TRUE(parse(impl.createEmbeddedIdentity("tester", ""))["created"].get<bool>());
+
+    LOGOS_ASSERT_FALSE(parse(impl.startNode("")).contains("error"));
+    LOGOS_ASSERT_TRUE(parse(impl.getNodeStatus())["serving"].get<bool>());
+    LOGOS_ASSERT_TRUE(std::filesystem::exists(socket));
+
+    // Synchronous, because by the time it returns there is nothing left to wait
+    // for: the host then goes straight on to end the process.
+    LOGOS_ASSERT_TRUE(impl._logosCoreAboutToUnload_() == LogosShutdown::Synchronous);
+
+    const auto status = parse(impl.getNodeStatus());
+    LOGOS_ASSERT_FALSE(status["running"].get<bool>());
+    LOGOS_ASSERT_FALSE(status["serving"].get<bool>());
+    LOGOS_ASSERT_FALSE(std::filesystem::exists(socket));
+
+    auto next = makeRadicleImpl(SeedClient{}, LocalStore{}, SettingsStore{path});
+    next.setSetting("mode", "embedded");
+    LOGOS_ASSERT_FALSE(parse(next.startNode("")).contains("error"));
+}
+
+LOGOS_TEST(unloading_the_module_with_no_node_running_is_quiet)
+{
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                SettingsStore{scratchSettingsPath("node-unload-idle")});
+    LOGOS_ASSERT_TRUE(impl._logosCoreAboutToUnload_() == LogosShutdown::Synchronous);
+    LOGOS_ASSERT_FALSE(parse(impl.getNodeStatus())["running"].get<bool>());
 }
 
 // ===========================================================================

@@ -281,6 +281,13 @@ Item {
         fetch();
     }
 
+    /// Replace the row for this repository with a newer copy of it.
+    function updateRepo(repo) {
+        for (var i = 0; i < repos.count; i++)
+            if (repos.get(i).repo.rid === repo.rid)
+                repos.set(i, { repo: repo });
+    }
+
     function fetch() {
         if (!app) return;
         // A mode with no node to ask asks nothing. Fetching and then hiding the

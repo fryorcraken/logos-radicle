@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <iostream>
 #include <utility>
 
 namespace {
@@ -755,6 +756,18 @@ std::string RadicleImpl::stopNode()
         localAvailabilityChanged(getCapabilities());
 
     return reply;
+}
+
+LogosShutdown RadicleImpl::aboutToUnload()
+{
+    // Not `stopNode()`: nobody is left to hear `localAvailabilityChanged`.
+    // `stop()` waits at most the Rust side's STOP_TIMEOUT, inside the host's
+    // limit, so there is nothing left to report as Asynchronous.
+    const auto reply = nlohmann::json::parse(radicle::EmbeddedNode::stop(), nullptr, false);
+    if (radicle::isError(reply))
+        std::cerr << "radicle: stopping the node on unload: "
+                  << reply.value("error", std::string()) << std::endl;
+    return LogosShutdown::Synchronous;
 }
 
 std::string RadicleImpl::getNodeStatus()

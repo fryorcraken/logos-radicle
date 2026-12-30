@@ -627,7 +627,7 @@ fn the_node_entry_points_are_guarded_too() {
     // `stop` and `status` answer with a documented shape rather than an error
     // object when nothing is running — "no node" is an answer to the question,
     // not a failure to answer it — so the property asserted is that shape.
-    let stopped = call(|| radicle_local_ffi::radicle_node_stop());
+    let stopped = call(radicle_local_ffi::radicle_node_stop);
     let v: serde_json::Value = serde_json::from_str(&stopped)
         .unwrap_or_else(|e| panic!("node_stop: reply was not JSON: {e}\n{stopped}"));
     assert!(
@@ -635,7 +635,7 @@ fn the_node_entry_points_are_guarded_too() {
         "node_stop must answer the question asked: {stopped}"
     );
 
-    let status = call(|| radicle_local_ffi::radicle_node_status());
+    let status = call(radicle_local_ffi::radicle_node_status);
     let v: serde_json::Value = serde_json::from_str(&status)
         .unwrap_or_else(|e| panic!("node_status: reply was not JSON: {e}\n{status}"));
     assert!(
