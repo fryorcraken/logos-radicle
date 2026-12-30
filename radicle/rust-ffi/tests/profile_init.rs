@@ -270,7 +270,7 @@ fn an_empty_passphrase_yields_an_unencrypted_key_and_reports_it() {
 
     // Reported and true: the module's own write path can load a signer with no
     // prompt, which is only possible against a plaintext keystore.
-    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home));
+    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home, ""));
     assert_eq!(
         can["canWrite"],
         serde_json::json!(true),
@@ -299,7 +299,7 @@ fn a_passphrase_encrypts_the_key_and_reports_it() {
     // With no RAD_PASSPHRASE and no agent holding this brand-new key, a signer
     // cannot be loaded — which is exactly what "encrypted" has to mean for it
     // to be worth reporting.
-    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home));
+    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home, ""));
     assert_eq!(
         can["canWrite"],
         serde_json::json!(false),
@@ -620,7 +620,7 @@ fn reporting_encryption_needs_no_passphrase_and_no_agent() {
 
     // The control. If this passed, the environment would be holding the key
     // open and the assertion above would prove nothing about secrets.
-    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home));
+    let can = parse(&radicle_local_ffi::cobwrite::can_write(&home, ""));
     assert_eq!(
         can["canWrite"],
         serde_json::json!(false),
