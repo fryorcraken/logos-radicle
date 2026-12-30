@@ -786,14 +786,29 @@ spurious failure the moment anyone adds `-o pipefail` to the step. Both
 assertions use `[ "$(… | grep -c …)" -gt 0 ]` instead, which consumes all of
 tar's output.
 
+### Nightly builds
+
+`nightly.yml` calls `ci.yml` with a version to stamp, then publishes the merged
+packages to the rolling `nightly` release. Basecamp installs them through
+`nightly/logos-repo.json`. What the files do not say:
+
+- **The nightly has its own catalog, not a place in `logos-modules`.** Anyone
+  who added that catalog would be offered unreleased builds as upgrades.
+- **The version is stamped because Basecamp upgrades by version alone.** A
+  nightly carrying the committed version would never be offered to someone who
+  has the release, or the previous nightly.
+- **The `nightly` tag moves only after the uploads**, because the next scheduled
+  run skips when the tag is already at `main`'s head. Moved first, a failed
+  upload would be skipped every night until the next merge.
+
 ### Does CI use `lgs`?
 
-**Yes — every module build in both workflows goes through `lgs`.** Four raw
+**Yes — every module build goes through `lgs`.** Four kinds of raw
 `nix build` calls are left in CI, and none is a preference:
 
 - `ci.yml`'s **core-module unit tests**, because nothing exposes a flake's
   `checks` outputs.
-- the `release` job's **`nix build …#lgx`**, which fetches the `lgx` CLI that
+- the `package` job's **`nix build …#lgx`** (and `nightly.yml`'s), which fetches the `lgx` CLI that
   merges the per-platform packages — a tool this repo consumes, not a module
   build, and it comes from `logos-co/logos-package` exactly as the catalog's
   own action fetches it.

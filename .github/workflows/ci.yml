@@ -6,10 +6,28 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  # nightly.yml calls this file for its build and merge. The check jobs skip a
+  # stamped build: main has already passed them, and two of them follow moving
+  # tools (the stable Rust toolchain, npx), so a new clippy lint would stop
+  # every nightly until someone fixed it.
+  workflow_call:
+    inputs:
+      version:
+        description: Version to stamp into both modules. Empty builds them as committed.
+        type: string
+        default: ""
 
-# A push that lands while an earlier run is still going supersedes it.
+# nightly.yml has to grant `contents: write` to call this file, because the
+# `release` job asks for it even when it is skipped. This keeps every other
+# job read-only in that call.
+permissions:
+  contents: read
+
+# A push that lands while an earlier run is still going supersedes it. The
+# workflow name keeps a nightly on main and a push to main from cancelling
+# each other.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -17,6 +35,7 @@ jobs:
   # seconds rather than after a full toolchain build.
   lint:
     name: Lint
+    if: inputs.version == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -161,6 +180,7 @@ jobs:
 
   qml:
     name: QML lint and component tests
+    if: inputs.version == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -231,6 +251,7 @@ jobs:
   # these tests and a green run would say nothing about the crate.
   rust:
     name: Rust backend tests
+    if: inputs.version == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -281,6 +302,7 @@ jobs:
   # cheap, though, and catches schema mistakes before anyone runs them.
   ui-specs:
     name: UI spec validation
+    if: inputs.version == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -498,6 +520,19 @@ jobs:
         if: steps.lgs-cache.outputs.cache-hit != 'true'
         run: cargo install logos-scaffold --version ${{ env.LGS_VERSION }} --locked
 
+      # In the working tree only; nothing commits it. Lint has already checked
+      # that the committed versions agree.
+      - name: Stamp the nightly version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          for meta in radicle/metadata.json radicle-ui/metadata.json; do
+            jq --arg v "$VERSION" '.version = $v' "$meta" > "$RUNNER_TEMP/metadata.json"
+            mv "$RUNNER_TEMP/metadata.json" "$meta"
+          done
+
       # Unit tests for the core module's logic (URL building, ref resolution,
       # pagination, error shapes, local-profile detection).
       #
@@ -651,8 +686,8 @@ jobs:
           name: radicle-lgx-${{ matrix.variant }}
           path: dist/*.lgx
 
-  release:
-    name: Release
+  package:
+    name: Merge platforms
     # No `if: always()`, and that is the deliberate half of this job. The
     # catalog's action releases on partial success (fail-fast:false plus
     # `if: always()`), which is how radicle v0.2.0 shipped linux-amd64 alone
@@ -661,10 +696,12 @@ jobs:
     # fails the release outright: the tag exists, no assets appear, and the
     # problem is loud. Re-run the job after fixing, or delete the tag.
     needs: [lint, qml, rust, build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # `!failure()` lets it follow the checks a stamped build skips. A check that
+    # fails still stops a tag, where none of them is skipped.
+    if: >-
+      !failure() && !cancelled()
+      && (startsWith(github.ref, 'refs/tags/v') || inputs.version != '')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       # Each platform's packages land in their own subdirectory, named by the
       # artifact — `_per-platform/radicle-lgx-<variant>/<file>.lgx`. That
@@ -747,10 +784,47 @@ jobs:
             || { echo "::error::logos-radicle_ui-module.lgx lost its assets/ entry during merge"; exit 1; }
           ls -la dist/
 
+      # Not `radicle-lgx-*`: that is the pattern the download above matches, so
+      # a re-run of this job would pick its own output up as a platform.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: radicle-merged
+          path: dist/*.lgx
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Release
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Left to choose for itself, GitHub may start the release notes from the
+      # `nightly` tag, which would drop most of the changes since the last
+      # version.
+      - name: Find the previous version tag
+        id: previous
+        run: |
+          set -eu
+          tag=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_SHA^" 2>/dev/null || true)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: radicle-merged
+          path: dist
+
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*.lgx
           generate_release_notes: true
+          previous_tag: ${{ steps.previous.outputs.tag }}
           body: |
             Radicle browser modules for Logos Basecamp.
 

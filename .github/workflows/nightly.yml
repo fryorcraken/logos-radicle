@@ -1,0 +1,121 @@
+name: Nightly
+
+# Builds main every night and publishes it to the rolling `nightly` release,
+# which nightly/logos-repo.json turns into a catalogue Basecamp can install
+# from. Run it by hand from the Actions tab to get a build straight away.
+
+on:
+  schedule:
+    - cron: "37 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A publish must not be cut off half way, so a second run waits.
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  TAG: nightly
+
+jobs:
+  plan:
+    name: Plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      # Empty when there is nothing new to build.
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The next patch version, as a pre-release. Basecamp offers an upgrade
+      # only when the version goes up: this sorts above the last release,
+      # above every earlier nightly, and below the release it leads to.
+      - name: Choose the version
+        id: version
+        run: |
+          set -euo pipefail
+          published=$(git ls-remote origin "refs/tags/$TAG" | cut -f1)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$published" = "$GITHUB_SHA" ]; then
+            echo "main has not moved since the last nightly"
+            exit 0
+          fi
+          base=$(jq -r .version radicle/metadata.json)
+          [[ "$base" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] \
+            || { echo "::error::cannot derive a nightly version from '$base'"; exit 1; }
+          next="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          version="$next-nightly.$(date -u +%Y%m%d).$GITHUB_RUN_NUMBER"
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: Build
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    # ci.yml's own `permissions` narrows this for every job but `release`,
+    # which only runs on a version tag.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: radicle-merged
+          path: merged
+
+      - uses: cachix/install-nix-action@v27
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Set up lgx CLI
+        run: |
+          set -eu
+          nix build github:logos-co/logos-package#lgx --out-link "$RUNNER_TEMP/lgx-tool"
+          echo "$RUNNER_TEMP/lgx-tool/bin" >> "$GITHUB_PATH"
+
+      # The tool the module catalogues build their index with. Pinned, because
+      # its output is what Basecamp reads.
+      - uses: actions/checkout@v7
+        with:
+          repository: logos-co/logos-modules-release-tool
+          ref: 565d5b3b99ace628784ac7ffc159840a08d7ede5
+          path: _tool
+
+      - name: Build the catalogue index
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for f in merged/*.lgx; do
+            name="$(basename "$f" .lgx)-$VERSION.lgx"
+            mv "$f" "dist/$name"
+            echo "https://github.com/$GH_REPO/releases/download/$TAG/$name dist/$name"
+          done > urls.txt
+          python3 _tool/index.py build urls.txt --fetch none -o dist/index.json \
+            --icons-dir "" --name "$(jq -r .name nightly/logos-repo.json)"
+          # Both modules, at this version, or Basecamp would offer half an app.
+          jq -e --arg v "$VERSION" \
+            '[.packages[] | select(.versions[0].manifest.version == $v) | .name] | sort == ["radicle", "radicle_ui"]' \
+            dist/index.json
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/publish-nightly.sh
