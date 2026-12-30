@@ -97,21 +97,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(20);
 /// node in 97 ms — and an unbounded join turns an unmeasured cost into a frozen
 /// caller. Exceeding it is reported, not swallowed.
 ///
-/// **This is not an application-exit budget, because there is no exit path.**
-/// An earlier version of this comment said "Basecamp closing is exactly when a
-/// user notices a hang", which presumes a shutdown hook this module does not
-/// have: `RadicleImpl` has no destructor, the module contract exposes no unload
-/// callback, and nothing calls `stop` on the way out. If Basecamp exits with a
-/// node running, the process dies with the node's threads mid-flight and its
-/// control socket file left on disk — after which the next start fails inside
-/// `Runtime::bind` with `AlreadyRunning`.
-///
-/// That gap is real and is recorded in `docs/M3-embedded-node-plan.md` under
-/// step 3 rather than fixed here: adding a destructor to `RadicleImpl` risks the
-/// generator that derives this module's dispatch table from its `public:`
-/// section, which has already once emitted a call to a constructor it mistook
-/// for an RPC method. `stop` is the only stop path today, and it is one a user
-/// takes.
+/// **It is also the unload budget.** `RadicleImpl::aboutToUnload` calls [`stop`],
+/// and the host kills the module's process 12 seconds after asking it to end
+/// (`kGracefulExitWindow` in logos-container-subprocess). Keep this below that.
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long [`verify_fingerprint`] waits for a concurrently-written fingerprint
@@ -308,6 +296,32 @@ fn socket_answers(socket: &str) -> bool {
         return false;
     }
     std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
+/// Remove the control socket file a dead node left behind.
+///
+/// `Runtime::bind` reports any existing file as `AlreadyRunning`, and a process
+/// that is killed never unlinks its own. That is not only a crash: Basecamp
+/// 0.3.0 kills this module on every quit, before the unload hook can run.
+///
+/// Only a refused connection means dead. An answer is a live node, and any other
+/// error leaves the question open, so both are left for `bind` to report. The
+/// file type is checked because connecting to a regular file is refused too.
+///
+/// Two processes starting on one dead socket at the same instant can still race
+/// between the probe and the removal.
+fn clear_dead_socket(socket: &std::path::Path) {
+    use std::os::unix::fs::FileTypeExt as _;
+
+    let is_socket = std::fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket());
+    let refused = || {
+        std::os::unix::net::UnixStream::connect(socket)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::ConnectionRefused)
+    };
+    if is_socket && refused() {
+        // A failure to remove surfaces from `bind`, which names the path.
+        let _ = std::fs::remove_file(socket);
+    }
 }
 
 /// Start a node against `home`, with its control socket at `socket`.
@@ -552,6 +566,7 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     };
 
     let socket_path = PathBuf::from(socket);
+    clear_dead_socket(&socket_path);
 
     // **`init` failing leaks whatever it had already built, and there is nothing
     // this caller can do about it.** Worth naming here rather than leaving the
