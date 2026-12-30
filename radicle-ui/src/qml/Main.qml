@@ -172,23 +172,21 @@ Item {
     property bool embeddedRunning: false
     property bool embeddedServing: false
 
-    /// Whether a `startNode` this view issued is outstanding, the last refusal,
-    /// and whether one of this view's own starts has ever succeeded.
+    /// The acts this module performs on the node, and what came of them. See
+    /// NodeControl.qml.
     ///
-    /// None of the three is in any reply — the node cannot tell you whether you
-    /// are waiting for it, nor who started it — so all three are the view's.
-    /// `startPending` is cleared by the REPLY rather than by the call having
-    /// been made, or a node that never answers would settle into "not serving"
-    /// while its start is genuinely still in flight.
-    ///
-    /// `embeddedStartSucceeded` is what keeps a node THIS MODULE started from
-    /// being reported as one in the way. `getNodeStatus()` reports the same two
-    /// fields either way, so without it the surface would warn about socket
-    /// contention over its own success — which is exactly what the setup flow's
-    /// step 5 shipped.
-    property bool embeddedStartPending: false
-    property string embeddedStartError: ""
-    property bool embeddedStartSucceeded: false
+    /// `callSettings`, not `callPlain`: a refusal is the useful result. It names
+    /// the passphrase that did not unlock the key, the socket in use or the home
+    /// in the way, and the surfaces display it verbatim.
+    readonly property NodeControl nodeControl: NodeControl {
+        callStart: function (passphrase, cb) {
+            root.callSettings("startNode", [passphrase], cb);
+        }
+        onFinished: root.refreshEmbedded()
+    }
+    readonly property bool embeddedStartPending: nodeControl.startPending
+    readonly property string embeddedStartError: nodeControl.startError
+    readonly property bool embeddedStartSucceeded: nodeControl.startSucceeded
 
     // ---- which Embedded requests this host routes -------------------------
     //
@@ -271,41 +269,8 @@ Item {
     /// passphrase lives on that surface: handing it out through
     /// `embeddedActionTaken(kind)` would either widen that signal to carry a
     /// plaintext secret or make this host hold one it has no other use for.
-    ///
-    /// `callSettings`, not `callPlain`: a refused start is the useful result —
-    /// it names the passphrase that did not unlock the key, the socket in use
-    /// or the home in the way — and the panel displays it verbatim.
-    ///
-    /// `startPending` is cleared by the REPLY, never by the call having been
-    /// made, so a node that never answers stays `starting` rather than settling
-    /// into "not serving" with its start still in flight.
-    ///
-    /// `startSucceeded` latches on the first success and is never cleared here.
-    /// It answers "did this module put a node on that socket", and stopping or
-    /// crashing afterwards does not make the answer no — while clearing it would
-    /// make this surface warn about contention with a node it started itself,
-    /// which is the defect the field exists to prevent.
     function startEmbeddedNode(passphrase) {
-        if (!backend || embeddedStartPending) return;
-        embeddedStartPending = true;
-        embeddedStartError = "";
-        callSettings("startNode", [passphrase], function (reply) {
-            root.embeddedStartPending = false;
-            if (reply && reply.error) {
-                root.embeddedStartError = reply.error;
-                return;
-            }
-            // Only a `started:true` reply counts. A reply that merely arrived is
-            // not a started node.
-            if (reply && reply.started === true) {
-                root.embeddedStartSucceeded = true;
-            } else {
-                root.embeddedStartError = "the node did not report itself started";
-            }
-            // The node's own report is the authority on what happened; this
-            // asks rather than assuming the start moved `running` and `serving`.
-            root.refreshEmbedded();
-        });
+        if (backend) nodeControl.start(passphrase);
     }
 
     /// Reload once Embedded gains a node worth asking.
