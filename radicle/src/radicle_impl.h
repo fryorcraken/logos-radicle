@@ -786,6 +786,18 @@ logos_events:
     /// Local node availability flipped. Views should re-read getCapabilities().
     void localAvailabilityChanged(const std::string& capabilitiesJson);
 
+protected:
+    /**
+     * Stops the embedded node before the host ends this module's process.
+     *
+     * An SDK hook rather than a destructor: the generator reserves this name, so
+     * it never becomes an RPC method.
+     *
+     * It does not run when the process is killed, which is what Basecamp 0.3.0
+     * does on quit. `startNode` clears the socket file that leaves behind.
+     */
+    LogosShutdown aboutToUnload() override;
+
 private:
     // A `friend class` needs no prior forward declaration of RadicleImpl or
     // of any function signature elsewhere in this file — unlike a `friend`
