@@ -220,11 +220,11 @@ accept with `{"error":"..."}`, leaving the stored value unchanged:
 The module MUST start with working defaults rather than failing when the
 settings file is absent, unreadable, or does not parse as a JSON object. A
 store constructed with an empty path MUST likewise report defaults, and MUST
-refuse a write naming the problem rather than reporting success for a value
-it did not store.
+refuse a write, with an error naming both `XDG_DATA_HOME` and `HOME`, rather
+than report success.
 
-Keys present in the file that the store does not know MUST be ignored and
-MUST NOT appear in what `getSettings` reports.
+Keys present in the file that the store does not know MUST NOT change any
+setting the store reports, and MUST NOT appear in what `getSettings` reports.
 
 #### Scenario: A missing file yields defaults
 
@@ -250,6 +250,9 @@ MUST NOT appear in what `getSettings` reports.
 - **THEN** reading `mode` MUST give `explore`
 - **AND** a write of `mode` with value `local` MUST return
   `{"error":"..."}`
+- **AND** that error message MUST contain `XDG_DATA_HOME`
+- **AND** that error message, with every occurrence of `XDG_DATA_HOME`
+  removed, MUST still contain `HOME`
 - **AND** a subsequent read of `mode` MUST still give `explore`
 
 ### Requirement: A stored mode this build cannot interpret reads back as explore
@@ -464,8 +467,10 @@ value that was tried, and a refused `radSocket` MUST name the 107-byte limit.
 
 ### Requirement: A seed URL is checked for its shape only
 
-Validating `remoteSeed` MUST check its shape only: a settings write MUST NOT
-make a network round trip to learn whether the seed answers.
+`setSetting` MUST check a `remoteSeed` value for its shape only: it MUST NOT
+make a network round trip to learn whether the seed answers. Proving that a
+seed answers is `setRemoteSeed`'s, which stores a seed only once proved, under
+"A seed setRemoteSeed refuses changes nothing".
 
 #### Scenario: A seed that cannot be reached is accepted
 
@@ -473,3 +478,442 @@ make a network round trip to learn whether the seed answers.
   `https://seed.invalid`
 - **THEN** the reply MUST be a settings object rather than an error
 - **AND** a subsequent read of `remoteSeed` MUST give `https://seed.invalid`
+
+### Requirement: A seed accepted by setRemoteSeed survives a restart
+
+When `setRemoteSeed` accepts a seed, it MUST store the normalised URL, as
+"An accepted seed is reported as its normalised URL" defines it, as the
+`remoteSeed` setting before it replies. Afterwards `getSettings().remoteSeed`
+MUST give that URL, and a module instance constructed afresh over the same
+settings file MUST have it in force, by the adoption "Settings survive a
+restart" requires.
+
+#### Scenario: A chosen seed is in force after a restart
+
+- **WHEN** a module instance is constructed over a settings file that has
+  never been written
+- **AND** `setRemoteSeed` is called with `https://chosen.example.test` and that
+  seed answers its probe
+- **AND** a new module instance is constructed over the same settings file,
+  with no further seed call
+- **THEN** the new instance's `getCapabilities().remoteSeed` MUST be
+  `https://chosen.example.test`
+
+#### Scenario: A chosen seed is stored before the call returns
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test` and that
+  seed answers its probe
+- **THEN** the reply MUST carry no `error` member
+- **AND** a `getSettings` call on the same instance MUST report `remoteSeed` as
+  `https://chosen.example.test`
+
+#### Scenario: The later of two accepted seeds is the one stored
+
+- **WHEN** `setRemoteSeed` is called with `https://first.example.test` and then
+  with `https://second.example.test`, and both answer their probes
+- **AND** a new module instance is constructed over the same settings file
+- **THEN** the new instance's `getCapabilities().remoteSeed` MUST be
+  `https://second.example.test`
+
+### Requirement: An accepted seed is reported as its normalised URL
+
+The normalised URL is the URL `setRemoteSeed` was given with every trailing `/`
+removed. On accepting a seed, `setRemoteSeed` MUST reply with an object whose
+`seed` is the normalised URL, whose `apiVersion` is the probe's `apiVersion`,
+and whose `nid` is the probe's `nid` when that is a string and empty otherwise.
+`getCapabilities().remoteSeed` MUST then be the normalised URL, and the call
+MUST emit exactly one `remoteSeedChanged`, carrying it.
+
+#### Scenario: A trailing slash is removed wherever the seed is reported
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test/` and
+  that seed answers its probe
+- **THEN** the reply's `seed` MUST be `https://chosen.example.test`
+- **AND** `getCapabilities().remoteSeed` MUST be `https://chosen.example.test`
+- **AND** `getSettings().remoteSeed` MUST be `https://chosen.example.test`
+
+#### Scenario: An accepted seed emits one event naming it
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test` and
+  that seed answers its probe
+- **THEN** exactly one `remoteSeedChanged` event MUST have been emitted by the
+  call
+- **AND** its payload MUST be `https://chosen.example.test`
+
+#### Scenario: The reply carries what the probe learned
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test` and the
+  probe's reply body is `{"apiVersion":"6.2.0","nid":"z6MkChosen"}`
+- **THEN** the reply's `apiVersion` MUST be `6.2.0`
+- **AND** the reply's `nid` MUST be `z6MkChosen`
+
+#### Scenario: A nid that is absent or not a string is reported empty
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test` and the
+  probe's reply body is `{"apiVersion":"6.2.0"}`, and again with
+  `{"apiVersion":"6.2.0","nid":5}`
+- **THEN** neither reply MUST carry an `error` member
+- **AND** each reply's `nid` MUST be the empty string
+
+### Requirement: A seed answers its probe only with a Radicle seed index
+
+`setRemoteSeed`'s probe is one GET of `<normalised URL>/api/v1`. A seed MUST be
+taken to answer only on a 2xx status with a body that is a JSON object holding
+a string `apiVersion` and no `error` member. Anything else is a failed probe: a
+transport error, another status, a body that is not a JSON object, or an object
+failing either test. A failed probe MUST be refused as "A seed setRemoteSeed
+refuses changes nothing" requires, replying with only an `error` member, a
+non-empty string.
+
+#### Scenario: A body carrying a string apiVersion answers
+
+- **WHEN** `setRemoteSeed` is called with `https://chosen.example.test` and the
+  probe succeeds with the body `{"apiVersion":"6.2.0"}`
+- **THEN** the reply MUST carry no `error` member
+- **AND** `getSettings().remoteSeed` MUST be `https://chosen.example.test`
+
+#### Scenario: A success that is not a seed index is a failed probe
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with `https://other.example.test`, whose
+  probe succeeds with a 2xx status and, in turn, each of the bodies `[]`,
+  `null`, `"ok"`, `42`, `{}`, `{"apiVersion":6}` and `not json`
+- **THEN** each reply MUST be `{"error":"..."}`
+- **AND** after each, `getCapabilities().remoteSeed` and
+  `getSettings().remoteSeed` MUST be `https://kept.example.test`
+- **AND** no `remoteSeedChanged` event MUST have been emitted by any of the
+  calls
+
+#### Scenario: A success carrying an error member is a failed probe
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with `https://other.example.test`, whose
+  probe succeeds with a 2xx status and, in turn, each of the bodies
+  `{"apiVersion":"6.2.0","error":"x"}`, `{"apiVersion":"6.2.0","error":null}`,
+  `{"apiVersion":"6.2.0","error":""}`, `{"error":false}` and `{"error":5}`
+- **THEN** each reply's `error` MUST be a non-empty string
+- **AND** each reply MUST carry no member other than `error`
+- **AND** after each, `getCapabilities().remoteSeed` and
+  `getSettings().remoteSeed` MUST be `https://kept.example.test`
+- **AND** no `remoteSeedChanged` event MUST have been emitted by any of the
+  calls
+
+#### Scenario: A failure status is a failed probe whatever its body
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with `https://other.example.test`, whose
+  probe fails with status 500 and, in turn, each of the bodies
+  `{"apiVersion":"6.2.0"}`, `{"error":5}` and `{"error":""}`
+- **THEN** each reply's `error` MUST be a non-empty string
+- **AND** each reply MUST carry no member other than `error`
+- **AND** after each, `getSettings().remoteSeed` MUST be
+  `https://kept.example.test`
+
+### Requirement: A seed setRemoteSeed refuses changes nothing
+
+`setRemoteSeed` MUST refuse with `{"error":"..."}` an empty URL, a URL whose
+given or normalised form `setSetting` would refuse for `remoteSeed`, a seed
+that fails its probe, and a seed it cannot store. A refusal MUST leave the seed in force as it was,
+including the `remoteReachable` and `remoteApiVersion` that `getCapabilities`
+reports for it, MUST leave the stored `remoteSeed` as it was, and MUST NOT emit
+`remoteSeedChanged`.
+
+#### Scenario: A failed probe stores nothing
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with `https://unreachable.example.test` and
+  the probe fails
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** `getCapabilities().remoteSeed` MUST be `https://kept.example.test`
+- **AND** `getSettings().remoteSeed` MUST be `https://kept.example.test`
+- **AND** a new module instance constructed over the same settings file MUST
+  report `getCapabilities().remoteSeed` as `https://kept.example.test`
+- **AND** no `remoteSeedChanged` event MUST have been emitted by the call
+
+#### Scenario: A failed probe leaves the seed in force reachable
+
+- **WHEN** the seed in force is `https://good.example.test`, it has answered a
+  probe with `apiVersion` `6.2.0`, and `getCapabilities().remoteReachable` is
+  true
+- **AND** `setRemoteSeed` is called with `https://unreachable.example.test` and
+  the probe fails
+- **THEN** `getCapabilities().remoteSeed` MUST be `https://good.example.test`
+- **AND** `getCapabilities().remoteReachable` MUST be true
+- **AND** `getCapabilities().remoteApiVersion` MUST be `6.2.0`
+
+#### Scenario: A seed that answers but cannot be stored is refused
+
+- **WHEN** a module instance's settings store refuses every write, as a store
+  constructed with no path does, and the seed in force is
+  `https://good.example.test`
+- **AND** `setRemoteSeed` is called with `https://answers.example.test` and that
+  seed answers its probe
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** `getCapabilities().remoteSeed` MUST be `https://good.example.test`
+- **AND** no `remoteSeedChanged` event MUST have been emitted by the call
+
+#### Scenario: A URL with no scheme is refused even when the seed would answer
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** every request to any seed would succeed
+- **AND** `setRemoteSeed` is called with `seed.example.test`
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** `getCapabilities().remoteSeed` MUST be `https://kept.example.test`
+- **AND** `getSettings().remoteSeed` MUST be `https://kept.example.test`
+
+#### Scenario: An empty URL is refused and leaves the stored seed alone
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with an empty URL
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** `getCapabilities().remoteSeed` MUST be `https://kept.example.test`
+- **AND** `getSettings().remoteSeed` MUST be `https://kept.example.test`
+
+### Requirement: A malformed seed URL is refused before any request
+
+`setRemoteSeed` MUST refuse, without making any request, a URL for which
+`setSetting` would refuse either the URL as given or its normalised URL for
+`remoteSeed`, and the refusal MUST carry the reason `setSetting` gives. Such a
+URL MUST be refused whether or not the seed it names would answer a probe.
+
+#### Scenario: A URL with no scheme costs no request and says why
+
+- **WHEN** every request to any seed would succeed
+- **AND** `setRemoteSeed` is called with `seed.example.test`
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** its message MUST contain `http://` and `https://`
+- **AND** no request MUST have been made
+
+#### Scenario: A scheme with no host is refused before any request
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** every request to any seed would succeed
+- **AND** `setRemoteSeed` is called with `https://`, and again with `http://`
+- **THEN** each reply MUST be `{"error":"..."}`
+- **AND** each message MUST contain `http://` and `https://`
+- **AND** no request MUST have been made
+- **AND** `getSettings().remoteSeed` MUST be `https://kept.example.test`
+
+### Requirement: A seed URL carrying credentials is refused
+
+A URL's authority is the text between its `://` and the first `/`, `?` or `#`
+after it, and its userinfo is the authority's text up to its last `@`.
+`setSetting` MUST refuse a non-empty `remoteSeed` whose authority contains `@`,
+and the refusal MUST NOT contain the userinfo. `setRemoteSeed` refuses such a
+URL before any request, by "A malformed seed URL is refused before any
+request".
+
+#### Scenario: A seed URL with credentials is refused and its secret not echoed
+
+- **WHEN** `setSetting` is called with key `remoteSeed` and value
+  `https://user:s3cr3t@seed.example.test`, and again with
+  `https://s3cr3t@seed.example.test`
+- **THEN** each reply MUST be `{"error":"..."}`
+- **AND** neither message MUST contain `s3cr3t`
+- **AND** a subsequent read of `remoteSeed` MUST give the value stored before
+  the calls
+
+#### Scenario: An @ after the host is not a credential
+
+- **WHEN** `setSetting` is called with key `remoteSeed` and value
+  `https://seed.example.test/a@b`
+- **THEN** the reply MUST be a settings object rather than an error
+
+#### Scenario: setRemoteSeed sends no request for a URL with credentials
+
+- **WHEN** a settings file carries `remoteSeed` of `https://kept.example.test`
+  and a module instance is constructed over it
+- **AND** every request to any seed would succeed
+- **AND** `setRemoteSeed` is called with `https://user:s3cr3t@seed.example.test`
+- **THEN** the reply MUST be `{"error":"..."}`
+- **AND** its message MUST NOT contain `s3cr3t`
+- **AND** no request MUST have been made
+- **AND** `getSettings().remoteSeed` and `getCapabilities().remoteSeed` MUST be
+  `https://kept.example.test`
+
+### Requirement: A settings write changes only the key it names
+
+An accepted settings write, by `setSetting` or by `setRemoteSeed` storing a
+seed, MUST leave every other member of the settings file with the JSON value
+it had, unknown, uninterpretable and non-string ones included, unless "A
+settings write drops a member nested too deep to keep" drops it. It MUST add no
+other member. A refused write MUST leave the file's bytes unchanged. A kept
+member is not one the module persists, as "The settings store holds exactly
+five named keys" means it.
+
+#### Scenario: A write of one key keeps an unknown mode and an unknown key
+
+- **WHEN** the settings file contains
+  `{"mode":"turbo","remoteSeed":"https://a.example","futureKey":"x"}`
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","remoteSeed":"https://a.example","futureKey":"x","radHome":"/home/u/.radicle"}`
+
+#### Scenario: A write keeps a known key whose value is not a string
+
+- **WHEN** the settings file contains
+  `{"mode":"local","radSocket":5,"gitPath":null}`
+- **AND** `setSetting` is called with key `remoteSeed` and value
+  `https://b.example`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"local","radSocket":5,"gitPath":null,"remoteSeed":"https://b.example"}`
+
+#### Scenario: Writing the key that held an uninterpretable value replaces only that value
+
+- **WHEN** the settings file contains `{"mode":"turbo","futureKey":"x"}`
+- **AND** `setSetting` is called with key `mode` and value `local`, and
+  accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"local","futureKey":"x"}`
+
+#### Scenario: A refused write leaves the file as it was
+
+- **WHEN** the settings file contains `{"mode":"turbo","futureKey":"x"}`
+- **AND** `setSetting` is called with key `mode` and value `remote`, and
+  again with key `noSuchSetting` and value `y`
+- **THEN** each reply MUST be `{"error":"..."}`
+- **AND** after each, the file's bytes MUST equal the bytes it held before
+  the first call
+- **AND** after each, the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","futureKey":"x"}`
+
+#### Scenario: A seed stored by setRemoteSeed keeps the file's other members
+
+- **WHEN** the settings file contains
+  `{"mode":"turbo","remoteSeed":"https://kept.example.test","futureKey":"x"}`
+  and a module instance is constructed over it
+- **AND** `setRemoteSeed` is called with `https://chosen.example.test` and that
+  seed answers its probe
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","remoteSeed":"https://chosen.example.test","futureKey":"x"}`
+
+### Requirement: A settings write keeps each member's value, not the file's text
+
+An accepted write MUST keep what "A settings write changes only the key it
+names" requires whatever the file's member order, whitespace or number
+spelling. A member the file names more than once, other than the one written,
+MUST be kept as one member holding the last value the file gives it. The
+file's text, meaning its member order, whitespace and number spelling, is
+outside that requirement, and so is the value of a number beyond the range or
+precision of an IEEE 754 binary64 double.
+
+#### Scenario: The file's layout does not change what a write keeps
+
+- **WHEN** the settings file contains `{"futureKey":1.5e3,"mode":"turbo"}`,
+  written with a newline after `{` and after each `,`, a tab before each
+  member, and a space on each side of each `:`
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"futureKey":1.5e3,"mode":"turbo","radHome":"/home/u/.radicle"}`
+
+#### Scenario: A member the file names twice is kept once, with its last value
+
+- **WHEN** the settings file contains
+  `{"futureKey":"a","mode":"turbo","futureKey":"b"}`
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","futureKey":"b","radHome":"/home/u/.radicle"}`
+- **AND** the file's text MUST contain `"futureKey"` exactly once
+
+### Requirement: A settings write drops a member nested too deep to keep
+
+A value's depth is the number of arrays and objects on its deepest path,
+counting the value itself when it is one: `"x"` has depth 0, `[]` depth 1 and
+`{"a":[]}` depth 2. Of the members other than the one written, an accepted
+write MUST keep every one of depth 128 or less and MUST drop from the file
+every one deeper. However deep a member nests, the write MUST complete and
+reply as any accepted write does, and MUST NOT be refused for that depth alone.
+
+#### Scenario: A member exactly 128 deep is kept
+
+- **WHEN** the settings file contains `{"mode":"turbo","deep":D}`, where `D` is
+  `[` written 128 times followed by `]` written 128 times
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","deep":D,"radHome":"/home/u/.radicle"}`
+
+#### Scenario: A member 129 deep is dropped and the rest kept
+
+- **WHEN** the settings file contains `{"mode":"turbo","deep":D}`, where `D` is
+  `[` written 129 times followed by `]` written 129 times
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","radHome":"/home/u/.radicle"}`
+
+#### Scenario: A member nested far deeper still lets the write complete
+
+- **WHEN** the settings file contains `{"mode":"turbo","deep":D}`, where `D` is
+  `[` written 100000 times followed by `]` written 100000 times
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`
+- **THEN** the reply MUST be a settings object rather than an error, with
+  `radHome` `/home/u/.radicle`
+- **AND** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"turbo","radHome":"/home/u/.radicle"}`
+
+### Requirement: A settings write replies with the settings as read, not the file as stored
+
+The reply to an accepted `setSetting` MUST equal what `getSettings` reports
+immediately afterwards. It MUST NOT carry a member of the file that this build
+does not know, and it MUST report a stored `mode` this build cannot interpret
+as `explore`, even though the file keeps that mode as "A settings write
+changes only the key it names" requires.
+
+#### Scenario: The reply is the normalised view while the file keeps its members
+
+- **WHEN** the settings file contains
+  `{"mode":"turbo","remoteSeed":"https://a.example","futureKey":"x"}`
+- **AND** `setSetting` is called with key `radHome` and value
+  `/home/u/.radicle`, and accepts it
+- **THEN** the reply MUST contain exactly the five keys `mode`, `radHome`,
+  `radSocket`, `gitPath` and `remoteSeed`
+- **AND** the reply's `mode` MUST be `explore`
+- **AND** the reply's `remoteSeed` MUST be `https://a.example`
+- **AND** the reply's `radHome` MUST be `/home/u/.radicle`
+- **AND** the reply MUST equal the reply of a `getSettings` call made next
+- **AND** the file on disk MUST still hold `mode` as `turbo` and `futureKey` as
+  `x`
+
+### Requirement: A settings write over an unreadable file stores only the key written
+
+When the settings file is absent, cannot be read, or does not parse as a JSON
+object, an accepted write MUST replace it with a JSON object holding exactly
+one member: the key written, with the value written. The state of such a file
+MUST NOT by itself cause the write to be refused.
+
+#### Scenario: A write over a file that is not JSON replaces it
+
+- **WHEN** the settings file contains `{ this is not json at all`
+- **AND** `setSetting` is called with key `mode` and value `local`
+- **THEN** the reply MUST be a settings object rather than an error
+- **AND** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"local"}`
+
+#### Scenario: A write over JSON that is not an object replaces it
+
+- **WHEN** the settings file contains `["mode","turbo"]`
+- **AND** `setSetting` is called with key `mode` and value `local`
+- **THEN** the reply MUST be a settings object rather than an error
+- **AND** the file on disk MUST parse as a JSON object equal to
+  `{"mode":"local"}`
+
+#### Scenario: The first write creates a file holding only that key
+
+- **WHEN** no settings file exists at the store's path
+- **AND** `setSetting` is called with key `remoteSeed` and value
+  `https://a.example`
+- **THEN** the file on disk MUST parse as a JSON object equal to
+  `{"remoteSeed":"https://a.example"}`
+- **AND** reading `mode` MUST give `explore`

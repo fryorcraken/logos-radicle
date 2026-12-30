@@ -10,11 +10,14 @@ namespace radicle {
 /**
  * The module's own persistent settings.
  *
- * Before this existed the module persisted **nothing**: `setRemoteSeed`
- * mutated an in-memory field that was lost on restart, and the seed list was
+ * Before this existed the module persisted **nothing**, and the seed list was
  * three compile-time constants. Mode, the chosen home, the git path and the
  * seed all have to survive a restart or every one of them is a thing the user
  * re-chooses on every launch.
+ *
+ * Two module methods write the `remoteSeed` key: `setSetting("remoteSeed", …)`
+ * and `setRemoteSeed`, which the seed picker calls. `setRemoteSeed` in
+ * `radicle_impl.h` says how the two differ.
  *
  * ## Where the file lives, and why not `~/.radicle/config.json`
  *
@@ -99,7 +102,32 @@ public:
     /// -> the full settings object on success, `{"error":"..."}` on refusal.
     /// Returning everything rather than just the changed key means a caller
     /// re-renders from one reply and cannot show a stale view of the rest.
+    ///
+    /// **Changes only the member `key` names.** Every other member of the file
+    /// keeps its JSON value, including ones this build cannot use, and nothing
+    /// is added; the body says why, and what happens to a file it cannot read.
+    /// A refusal writes nothing.
+    ///
+    /// The reply is NOT the file: it is the normalised view `all()` reports
+    /// next, the five keys with an uninterpretable mode as `explore`.
     nlohmann::json set(const std::string& key, const std::string& value);
+
+    /// The per-key rule `set()` applies to `value`, without storing anything.
+    ///
+    /// -> `{"error":"..."}` when `set(key, value)` would refuse the value, and
+    /// an empty object when the value is acceptable (so `isError` reads it as
+    /// an acceptance). A key this store does not know is not judged here;
+    /// `set()` refuses it separately.
+    ///
+    /// **Not a pure check for every key.** A non-empty `gitPath` is validated
+    /// by running it (`<value> --version`, through `LocalReader::gitProbe`), so
+    /// that call spawns a process; the other keys are checked in memory.
+    ///
+    /// Public so that a caller which must refuse exactly what `set()` refuses,
+    /// before it does anything else, asks the same function rather than keeping
+    /// a copy of the rule: `RadicleImpl::setRemoteSeed` checks a seed's shape
+    /// here before it spends a network round trip probing it.
+    static nlohmann::json validate(const std::string& key, const std::string& value);
 
     /// Whether `mode` names a mode this build can actually start.
     ///
@@ -143,6 +171,19 @@ public:
     static bool isKnownMode(const std::string& mode);
 
 private:
+    /// The settings file's JSON object exactly as it is on disk, members this
+    /// build does not know included. An empty object when there is no path, no
+    /// file, a file that cannot be read, or one that does not parse as an
+    /// object.
+    nlohmann::json readStored() const;
+
+    /// What the store reports for `stored`: the five keys, a default for each
+    /// that `stored` does not hold as a string, and `explore` for a mode this
+    /// build does not know. Pure, so a reply can be derived from the object
+    /// just written rather than from a second read of the file.
+    static nlohmann::json normalised(const nlohmann::json& stored);
+
+    /// `normalised(readStored())`: what every read reports.
     nlohmann::json load() const;
     bool save(const nlohmann::json& settings) const;
 
