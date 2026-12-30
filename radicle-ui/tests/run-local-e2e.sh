@@ -55,7 +55,7 @@ if [ ! -d "$rad_home/storage" ]; then
     exit 1
 fi
 
-# SITOMETRES, basecamp_bin and app_dir, with their preflight checks. Shared
+# SITOMETRES, basecamp_bin, app_dir and call_tracing, with their preflight checks. Shared
 # with run-write-e2e.sh so the two cannot drift — they have twice. The most
 # recent time, this file was updated to the dev `#app` and its sibling was
 # left naming `lgs basecamp setup --inspector`, a flag that no longer exists.
@@ -71,5 +71,6 @@ exec npx --yes "$SITOMETRES" run "$here/ui/local.yaml" \
     --app radicle_ui \
     --app-dir "$app_dir" \
     --basecamp "$basecamp_bin" \
+    --env "$call_tracing" \
     --env "RAD_HOME=$rad_home" \
     --strict

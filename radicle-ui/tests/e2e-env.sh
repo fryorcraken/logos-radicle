@@ -24,8 +24,7 @@
 # `bin/.LogosBasecamp.elf`. The dev `#app` these scripts use ships the former,
 # so a published version works again.
 #
-# 0.2.0 since Basecamp 0.3.0: 0.1.2 stages the core module under a variant
-# 0.3.0 refuses, so nothing opens. See the note on SITOMETRES in ui-tests.yml.
+# See the note on SITOMETRES in ui-tests.yml for why it is not an older one.
 SITOMETRES="@paradoxcomputer/sitometres@0.2.0"
 
 # The dev Basecamp — the QML inspector is ON in `#app` and off in the shipping
@@ -38,19 +37,19 @@ if [ ! -x "$basecamp_bin" ]; then
     echo "        Build it first — the expensive one-time step:" >&2
     echo "          nix build \"github:logos-co/logos-basecamp/\$(tomlq -r '.repos.basecamp.pin' scaffold.toml)#app\" \\" >&2
     echo "            -o result-basecamp --accept-flake-config" >&2
-    echo "        Evaluation alone takes ~10 GB; if that runs out of memory," >&2
+    echo "        Evaluation takes several GB; if that runs out of memory," >&2
     echo "        docs/e2e.md step 1 gives the two-process form." >&2
     exit 1
 fi
 
 # The DEV modules, matching the dev Basecamp. Mismatching the two halves gets
 # you a UI that opens to nothing and a timeout on step 1 — see docs/e2e.md.
-app_dir="$root/.scaffold/basecamp/lgx"
-if [ ! -d "$app_dir" ]; then
-    echo "$label: no dev build at $app_dir" >&2
-    echo "        Run \`lgs basecamp build --variant lgx\` first." >&2
-    exit 1
-fi
+sh "$here/stage-e2e-modules.sh"
+app_dir="$root/.scaffold/basecamp/e2e-installed"
+
+# Makes Basecamp log each backend call, which `calls:` assertions read. Off by
+# default since 0.4; sitometres adds its own rule in front of this one.
+call_tracing="QT_LOGGING_RULES=logos.protocol.calls.debug=true"
 
 # No --variant is passed by either caller: sitometres' hostVariant() default is
 # `linux-amd64-dev`, which is exactly what `.#lgx` produces. Passing

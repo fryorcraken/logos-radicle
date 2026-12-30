@@ -12,11 +12,11 @@ name: UI tests
 # it moves with every Basecamp pin. The shape of the cost is what lasts:
 #   * WARM, a restored store makes the Basecamp build nearly free, because
 #     nothing is fetched or compiled.
-#   * COLD, the job pays for everything Basecamp needs that no cache serves.
-#     On 0.2.3 that was mostly downloading the closure. On 0.3.0 it is mostly
-#     COMPILING the Logos libraries, because the logos cache's signatures do
-#     not verify (see "Evaluate, THEN build" below), so a cold run is several
-#     times a warm one.
+#   * COLD, the job downloads the closure and compiles what no cache serves,
+#     which on 0.4.2 is Basecamp itself. Nix refuses the logos cache's
+#     packages, and compiles all of them, when the public key below is not the
+#     current one. Upstream rotated it in November 2026, so compare it with
+#     `extra-trusted-public-keys` in Basecamp's flake.nix at each pin bump.
 #   * A run is cold when the store cache cannot be read: a PR from a FORK gets
 #     its own isolated cache scope, and the first run after any Basecamp pin
 #     bump misses by construction, since the rev is in the key.
@@ -42,9 +42,11 @@ name: UI tests
 # (non-inspector) `#bin-bundle-dir` and `#app` are absent too, so this is not
 # an inspector-only gap — nothing for 0.2.3 at that rev is published.
 #
-# Re-checked for the 0.3.0 pin (bbe5da0) with the same `nix path-info --store`
-# probe against the `#app` output (…-logos-basecamp-0.3.0): "path is not
-# valid", so 0.3.0 is not published either and the reasoning below still holds.
+# Re-checked for the 0.4.2 pin (12e3506) with the same `nix path-info --store`
+# probe against the `#app` output (…-logos-basecamp-0.4.2): "path is not
+# valid", so it is not published there either. It is in
+# https://cache.nix.logos.co/ci, which this job does not trust: that cache
+# holds what upstream's CI built, not what upstream released.
 #
 # Consequences, and why the job is shaped the way it is:
 #   * timeout-minutes is 120, matching Basecamp's own doctests. It is a
@@ -122,12 +124,10 @@ jobs:
       # every run just quietly pays the cold price, and CI slowness gets
       # blamed on the runners.
       SPEC: radicle-ui/tests/ui/${{ matrix.spec }}.yaml
-      # Where `lgs basecamp build --variant lgx` collects both modules.
-      # sitometres takes ONE --app-dir search root and browse.yaml declares
-      # `with: [radicle]`, so both .lgx must be findable from here.
-      #
-      # The DEV directory, not portable — see "Why the dev #app" below.
-      APP_DIR: .scaffold/basecamp/lgx
+      # Where stage-e2e-modules.sh installs both dev modules. sitometres takes
+      # ONE --app-dir search root and browse.yaml declares `with: [radicle]`,
+      # so both must be findable from here.
+      APP_DIR: .scaffold/basecamp/e2e-installed
       # The same version as ci.yml's build job; ci.yml's lint fails when the
       # two disagree.
       #
@@ -150,7 +150,7 @@ jobs:
       #
       # Moves as a set with the scaffold.toml pins and `logos-module-builder`
       # — see the same note in ci.yml.
-      LGS_VERSION: "0.5.0"
+      LGS_VERSION: "0.6.0"
 
       # The `--print-output` equivalent — see the note in ci.yml. Streams nix
       # output into the step log instead of a `.scaffold/logs/` file on a
@@ -178,8 +178,9 @@ jobs:
       # it at all: it stages the core module so that Basecamp 0.3.0 reads it as
       # variant `linux-amd64` ("not supported on this platform … supported
       # variants [linux-x86_64-dev, linux-amd64-dev]"), the dependency never
-      # loads, and every spec fails at `open`. 0.2.0 against the same build
-      # passes every spec in the matrix. Copied in radicle-ui/tests/e2e-env.sh
+      # loads, and every spec fails at `open`. 0.2.0 drives 0.4.2 too, given
+      # installed modules rather than .lgx files (see "Install both modules
+      # with lgpm" below). Copied in radicle-ui/tests/e2e-env.sh
       # and docs/e2e.md; ci.yml's lint fails when the copies disagree.
       SITOMETRES: "@paradoxcomputer/sitometres@0.2.0"
 
@@ -273,10 +274,11 @@ jobs:
       # Note the runner's preinstalled `yq` is the Go one (v4), which has no
       # `tomlq`; the apt `yq` is the Python one, which does. They are different
       # tools sharing a name, so the install is not redundant.
-      - name: Resolve the pinned Basecamp rev
+      - name: Resolve the pinned Basecamp and lgpm revs
         run: |
           set -eu
           pin=$(tomlq -r '.repos.basecamp.pin' scaffold.toml)
+          lgpm_pin=$(tomlq -r '.repos.lgpm.pin' scaffold.toml)
           # A short, empty or branch-name pin would still produce a perfectly
           # usable cache key while silently not being the rev anyone meant.
           # `tomlq -r` also prints the string "null" for a missing key, which
@@ -287,12 +289,15 @@ jobs:
           # separate caches for one rev and halve the hit rate for no visible
           # reason. Rejecting is better than normalising, because scaffold
           # builds whatever the file says and only the file should decide.
-          printf '%s' "$pin" | grep -Eq '^[0-9a-f]{40}$' || {
-            echo "::error::[repos.basecamp].pin is '$pin', expected a full 40-char lowercase sha"
-            exit 1
-          }
+          for rev in "$pin" "$lgpm_pin"; do
+            printf '%s' "$rev" | grep -Eq '^[0-9a-f]{40}$' || {
+              echo "::error::a Basecamp or lgpm pin in scaffold.toml is '$rev', expected a full 40-char lowercase sha"
+              exit 1
+            }
+          done
           echo "BASECAMP_REV=$pin" >> "$GITHUB_ENV"
-          echo "BASECAMP_REV=$pin (from scaffold.toml)"
+          echo "LGPM_REV=$lgpm_pin" >> "$GITHUB_ENV"
+          echo "BASECAMP_REV=$pin LGPM_REV=$lgpm_pin (from scaffold.toml)"
 
       # Not a GitHub-authored action, so the Node-20 retirement does not reach
       # it — install-nix-action is a composite/Docker action. Left on its pin.
@@ -311,7 +316,7 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
             extra-substituters = https://cache.nix.logos.co/public
-            extra-trusted-public-keys = public:l4HrXgL4nw246+LBh2SOJyhz64BoGegOYLheT/iIAPU=
+            extra-trusted-public-keys = public:zaDAOkd+E3cQyFm9J7qejQYd9HoLJc1SJvnk68hNWeI=
             accept-flake-config = true
 
       # The store cache is what makes a repeat run fast. Most of the cold cost
@@ -445,12 +450,11 @@ jobs:
       #   evaluation alone   mem-avail 14.9 GB -> 4.4 GB   (before any build)
       #   building           mem-avail < 1 GB, swap full, runner shut down
       #
-      # Evaluating 0.3.0's flake costs ~10 GB, and one `nix build` holds that
-      # heap until it exits, i.e. through the whole compile. The compile is
-      # also bigger than it looks: the logos cache's signatures on most of
-      # 0.3.0's Logos libraries do not verify against the key below (nix logs
-      # "ignoring substitute … not signed by any of the keys"), so they are
-      # built from source, several C++ builds at once.
+      # Evaluating 0.3.0's flake cost ~10 GB, and one `nix build` holds that
+      # heap until it exits, i.e. through the whole compile. The compile was
+      # also bigger than it looked: the logos cache's signatures did not verify
+      # against the key configured then, so the Logos libraries were built from
+      # source too, several C++ builds at once.
       #
       # `nix path-info --derivation` evaluates and exits, handing back the
       # .drv. Building `<drv>^*` evaluates nothing, so the compile gets the
@@ -512,15 +516,24 @@ jobs:
       #
       # `lgs basecamp build` builds both modules in dependency order, derives
       # the `--override-input radicle path:../radicle` itself by parsing
-      # radicle-ui/flake.nix, and collects the results into ONE directory —
-      # which is what sitometres needs, since --app-dir is a single search root
-      # and browse.yaml declares `with: [radicle]`.
+      # radicle-ui/flake.nix, and collects the results into ONE directory,
+      # which the next step installs from.
       #
       # No `basecamp setup` here: a build touches neither the basecamp binaries
       # nor the profiles, and `lgs basecamp docs` names CI explicitly as a
       # supported hand-authored-[modules]-table case.
       - name: Build both modules (dev)
         run: lgs basecamp build --variant lgx
+
+      # Basecamp 0.4 refuses to load an app whose files do not match its
+      # manifest, and sitometres' own unpacking of a .lgx fails that check. The
+      # script says why. lgpm is the rev scaffold.toml pins, the one this
+      # Basecamp release locks.
+      - name: Install both modules with lgpm
+        run: |
+          set -eu
+          nix build "github:logos-co/logos-package-manager/$LGPM_REV#cli" -o result-lgpm
+          sh radicle-ui/tests/stage-e2e-modules.sh
 
       # ---- the write spec only ------------------------------------------
       #
@@ -585,13 +598,6 @@ jobs:
         if: matrix.spec == 'write' || matrix.spec == 'local'
         run: echo "SPEC_ENV=--env RAD_HOME=$RAD_HOME" >> "$GITHUB_ENV"
 
-      # sitometres reads $APP_DIR directly — verified by a real run. It follows
-      # the /nix/store symlinks and is not confused by the <NN>- load-order
-      # prefix, the two details most likely to have broken it. There is
-      # deliberately NO copy into dist/: that only ever existed to collect two
-      # separate sub-flake result-* symlinks into one directory, and
-      # `lgs basecamp build` already does the collecting.
-      #
       # There was a "The built packages carry the variant the bundle accepts"
       # step here, asserting each .lgx contained variants/linux-amd64. Removed
       # deliberately: it was a diagnostic, not a gate — it could not fail a
@@ -622,13 +628,14 @@ jobs:
           # never set it. The path cannot contain spaces — it is built from
           # $RUNNER_TEMP by the seed step above — so word splitting is safe
           # here in a way it would not be for an arbitrary value.
-          # No --variant: sitometres' hostVariant() default is
-          # `linux-amd64-dev`, which is exactly what `.#lgx` produces. The
-          # override was needed only for the portable bundle.
+          # QT_LOGGING_RULES: without it Basecamp 0.4 logs no backend call, and
+          # `calls:` in sync.yaml fails with "no backend calls at all".
+          # sitometres adds its own rule in front of this one.
           npx --yes "$SITOMETRES" run "$SPEC" \
             --app radicle_ui \
             --app-dir "$APP_DIR" \
             --basecamp "$BASECAMP_BIN" \
+            --env QT_LOGGING_RULES=logos.protocol.calls.debug=true \
             ${SPEC_ENV:-} \
             --strict \
             --json  "ui-results/${{ matrix.spec }}.json" \

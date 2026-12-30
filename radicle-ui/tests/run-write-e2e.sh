@@ -47,7 +47,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
-# SITOMETRES, basecamp_bin and app_dir, with their preflight checks. Shared
+# SITOMETRES, basecamp_bin, app_dir and call_tracing, with their preflight checks. Shared
 # with run-local-e2e.sh so the two cannot drift — they have twice.
 label="write e2e"
 . "$here/e2e-env.sh"
@@ -90,5 +90,6 @@ npx --yes "$SITOMETRES" run "$here/ui/write.yaml" \
     --app radicle_ui \
     --app-dir "$app_dir" \
     --basecamp "$basecamp_bin" \
+    --env "$call_tracing" \
     --env "RAD_HOME=$rad_home" \
     --strict
