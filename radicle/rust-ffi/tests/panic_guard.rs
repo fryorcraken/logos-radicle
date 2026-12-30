@@ -235,6 +235,7 @@ fn the_write_entry_points_are_guarded_too() {
             radicle_local_ffi::radicle_local_comment_on_issue(
                 home.as_ptr(),
                 traversal.as_ptr(),
+                junk.as_ptr(),
                 rid.as_ptr(),
                 junk.as_ptr(),
                 body.as_ptr(),
@@ -248,6 +249,7 @@ fn the_write_entry_points_are_guarded_too() {
             radicle_local_ffi::radicle_local_comment_on_issue(
                 home.as_ptr(),
                 overlong_socket.as_ptr(),
+                junk.as_ptr(),
                 traversal.as_ptr(),
                 traversal.as_ptr(),
                 body.as_ptr(),
@@ -266,6 +268,7 @@ fn the_write_entry_points_are_guarded_too() {
                 std::ptr::null(),
                 std::ptr::null(),
                 std::ptr::null(),
+                std::ptr::null(),
             )
         }),
     );
@@ -276,6 +279,7 @@ fn the_write_entry_points_are_guarded_too() {
             radicle_local_ffi::radicle_local_create_issue(
                 home.as_ptr(),
                 overlong_socket.as_ptr(),
+                junk.as_ptr(),
                 rid.as_ptr(),
                 body.as_ptr(),
                 body.as_ptr(),
@@ -293,6 +297,7 @@ fn the_write_entry_points_are_guarded_too() {
             radicle_local_ffi::radicle_local_create_issue(
                 home.as_ptr(),
                 traversal.as_ptr(),
+                junk.as_ptr(),
                 traversal.as_ptr(),
                 multiline.as_ptr(),
                 body.as_ptr(),
@@ -309,6 +314,7 @@ fn the_write_entry_points_are_guarded_too() {
                 std::ptr::null(),
                 std::ptr::null(),
                 std::ptr::null(),
+                std::ptr::null(),
             )
         }),
     );
@@ -316,11 +322,15 @@ fn the_write_entry_points_are_guarded_too() {
     for (label, out) in [
         (
             "can_write(bad home)",
-            call(|| unsafe { radicle_local_ffi::radicle_local_can_write(home.as_ptr()) }),
+            call(|| unsafe {
+                radicle_local_ffi::radicle_local_can_write(home.as_ptr(), junk.as_ptr())
+            }),
         ),
         (
             "can_write(NULL home)",
-            call(|| unsafe { radicle_local_ffi::radicle_local_can_write(std::ptr::null()) }),
+            call(|| unsafe {
+                radicle_local_ffi::radicle_local_can_write(std::ptr::null(), std::ptr::null())
+            }),
         ),
     ] {
         let v: serde_json::Value = serde_json::from_str(&out)

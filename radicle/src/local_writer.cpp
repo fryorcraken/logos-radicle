@@ -30,21 +30,23 @@ std::string take(char* owned)
 
 } // namespace
 
-LocalWriter::LocalWriter(std::string home, std::string socket)
+LocalWriter::LocalWriter(std::string home, std::string socket, std::string lockedKeyReason)
     : m_home(std::move(home))
     , m_socket(std::move(socket))
+    , m_lockedKeyReason(std::move(lockedKeyReason))
 {
 }
 
 std::string LocalWriter::canWrite()
 {
-    return take(radicle_local_can_write(m_home.c_str()));
+    return take(radicle_local_can_write(m_home.c_str(), m_lockedKeyReason.c_str()));
 }
 
 std::string LocalWriter::commentOnIssue(const std::string& rid, const std::string& id,
                                         const std::string& body)
 {
     return take(radicle_local_comment_on_issue(m_home.c_str(), m_socket.c_str(),
+                                               m_lockedKeyReason.c_str(),
                                                rid.c_str(), id.c_str(), body.c_str()));
 }
 
@@ -52,6 +54,7 @@ std::string LocalWriter::createIssue(const std::string& rid, const std::string& 
                                      const std::string& description)
 {
     return take(radicle_local_create_issue(m_home.c_str(), m_socket.c_str(),
+                                           m_lockedKeyReason.c_str(),
                                            rid.c_str(), title.c_str(),
                                            description.c_str()));
 }

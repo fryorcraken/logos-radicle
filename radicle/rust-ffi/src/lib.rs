@@ -271,12 +271,20 @@ pub unsafe extern "C" fn radicle_local_get_patch(
 /// answer is no: "you cannot write" is an answer to the question asked. See
 /// `cobwrite::can_write`.
 ///
+/// `locked_key_reason` is the sentence to give when the key is encrypted and
+/// nothing here can unlock it. Empty means the default, which advises
+/// `rad auth`.
+///
 /// # Safety
-/// `home` must be NULL or a valid NUL-terminated UTF-8 C string.
+/// `home` and `locked_key_reason` must each be NULL or a valid NUL-terminated
+/// UTF-8 C string.
 #[no_mangle]
-pub unsafe extern "C" fn radicle_local_can_write(home: *const c_char) -> *mut c_char {
-    let home = read_str(home);
-    guarded(move || cobwrite::can_write(&home))
+pub unsafe extern "C" fn radicle_local_can_write(
+    home: *const c_char,
+    locked_key_reason: *const c_char,
+) -> *mut c_char {
+    let (home, locked_key_reason) = (read_str(home), read_str(locked_key_reason));
+    guarded(move || cobwrite::can_write(&home, &locked_key_reason))
 }
 
 /// Post a comment on an issue's discussion thread.
@@ -287,51 +295,69 @@ pub unsafe extern "C" fn radicle_local_can_write(home: *const c_char) -> *mut c_
 /// second opinion here is how the read and write paths came to probe two
 /// different sockets. Empty means "fall back to `<home>/node/control.sock`".
 ///
+/// `locked_key_reason` as in `radicle_local_can_write`.
+///
 /// # Safety
-/// `home`, `socket`, `rid`, `id`, `body` must each be NULL or a valid
+/// `home`, `socket`, `locked_key_reason`, `rid`, `id`, `body` must each be NULL or a valid
 /// NUL-terminated UTF-8 C string.
 #[no_mangle]
 pub unsafe extern "C" fn radicle_local_comment_on_issue(
     home: *const c_char,
     socket: *const c_char,
+    locked_key_reason: *const c_char,
     rid: *const c_char,
     id: *const c_char,
     body: *const c_char,
 ) -> *mut c_char {
-    let (home, socket, rid, id, body) = (
+    let (home, socket, locked_key_reason, rid, id, body) = (
         read_str(home),
         read_str(socket),
+        read_str(locked_key_reason),
         read_str(rid),
         read_str(id),
         read_str(body),
     );
-    guarded(move || cobwrite::comment_on_issue(&home, &socket, &rid, &id, &body))
+    guarded(move || {
+        cobwrite::comment_on_issue(&home, &socket, &locked_key_reason, &rid, &id, &body)
+    })
 }
 
 /// Open a new issue. `description` becomes its root comment.
 ///
 /// `socket` is the node control socket the caller resolved; see
-/// `radicle_local_comment_on_issue`.
+/// `radicle_local_comment_on_issue`. `locked_key_reason` as in
+/// `radicle_local_can_write`.
 ///
 /// # Safety
-/// `home`, `socket`, `rid`, `title`, `description` must each be NULL or a valid
+/// `home`, `socket`, `locked_key_reason`, `rid`, `title`, `description` must each be NULL or a valid
 /// NUL-terminated UTF-8 C string.
 #[no_mangle]
 pub unsafe extern "C" fn radicle_local_create_issue(
     home: *const c_char,
     socket: *const c_char,
+    locked_key_reason: *const c_char,
     rid: *const c_char,
     title: *const c_char,
     description: *const c_char,
 ) -> *mut c_char {
-    let (home, socket, rid, title, description) = (
+    let (home, socket, locked_key_reason, rid, title, description) = (
         read_str(home),
         read_str(socket),
+        read_str(locked_key_reason),
         read_str(rid),
         read_str(title),
         read_str(description),
     );
-    guarded(move || cobwrite::create_issue(&home, &socket, &rid, &title, &description))
+    guarded(move || {
+        cobwrite::create_issue(
+            &home,
+            &socket,
+            &locked_key_reason,
+            &rid,
+            &title,
+            &description,
+        )
+    })
 }
 
 // ---------------------------------------------------------------------------

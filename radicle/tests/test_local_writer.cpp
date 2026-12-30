@@ -88,7 +88,7 @@ struct ScopedEnv {
 /// legible as being about that and not about anything else.
 LocalWriter writerFor(const std::string& name)
 {
-    return LocalWriter{scratchPath(name), ""};
+    return LocalWriter{scratchPath(name), "", ""};
 }
 
 } // namespace
@@ -115,7 +115,7 @@ LOGOS_TEST(a_write_reaches_the_rust_backend_and_returns_parseable_json)
 
 LOGOS_TEST(an_empty_home_errors_rather_than_crashing)
 {
-    LocalWriter writer{"", ""};
+    LocalWriter writer{"", "", ""};
 
     const auto j = parse(writer.commentOnIssue(kRid, kIssue, "hello"));
     LOGOS_ASSERT_TRUE(j.contains("error"));
@@ -235,7 +235,7 @@ LOGOS_TEST(create_issue_arguments_cross_the_boundary_intact)
 LOGOS_TEST(can_write_refuses_with_an_answer_rather_than_an_error)
 {
     for (const std::string& home : {std::string(""), scratchPath("can-write")}) {
-        LocalWriter writer{home, ""};
+        LocalWriter writer{home, "", ""};
         const auto j = parse(writer.canWrite());
 
         LOGOS_ASSERT_TRUE(j.contains("canWrite"));
@@ -266,7 +266,7 @@ LOGOS_TEST(can_write_against_a_real_profile_answers_in_the_documented_shape)
         return;
     }
 
-    LocalWriter writer{store.home(), store.socket()};
+    LocalWriter writer{store.home(), store.socket(), store.lockedKeyReason()};
     const auto j = parse(writer.canWrite());
 
     LOGOS_ASSERT_FALSE(j.contains("error"));
@@ -310,7 +310,7 @@ LOGOS_TEST(the_writer_announces_to_the_same_socket_the_store_probes)
     LocalStore store{paths};
 
     // Built exactly as RadicleImpl builds it.
-    LocalWriter writer{store.home(), store.socket()};
+    LocalWriter writer{store.home(), store.socket(), store.lockedKeyReason()};
 
     LOGOS_ASSERT_EQ(writer.socket(), store.socket());
 
@@ -326,8 +326,8 @@ LOGOS_TEST(the_writer_announces_to_the_same_socket_the_store_probes)
 /// the home would fail here rather than passing on a lucky match.
 LOGOS_TEST(a_writer_carries_the_socket_it_was_given_rather_than_deriving_one)
 {
-    LocalWriter a{"/home/alice/.radicle", "/run/user/1000/radicle-alice.sock"};
-    LocalWriter b{"/home/alice/.radicle", "/run/user/1000/radicle-bob.sock"};
+    LocalWriter a{"/home/alice/.radicle", "/run/user/1000/radicle-alice.sock", ""};
+    LocalWriter b{"/home/alice/.radicle", "/run/user/1000/radicle-bob.sock", ""};
 
     LOGOS_ASSERT_EQ(a.socket(), std::string("/run/user/1000/radicle-alice.sock"));
     LOGOS_ASSERT_EQ(b.socket(), std::string("/run/user/1000/radicle-bob.sock"));
