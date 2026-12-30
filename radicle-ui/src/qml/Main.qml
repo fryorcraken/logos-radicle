@@ -172,23 +172,26 @@ Item {
     property bool embeddedRunning: false
     property bool embeddedServing: false
 
-    /// Whether a `startNode` this view issued is outstanding, the last refusal,
-    /// and whether one of this view's own starts has ever succeeded.
+    /// The acts this module performs on the node, and what came of them. See
+    /// NodeControl.qml.
     ///
-    /// None of the three is in any reply — the node cannot tell you whether you
-    /// are waiting for it, nor who started it — so all three are the view's.
-    /// `startPending` is cleared by the REPLY rather than by the call having
-    /// been made, or a node that never answers would settle into "not serving"
-    /// while its start is genuinely still in flight.
-    ///
-    /// `embeddedStartSucceeded` is what keeps a node THIS MODULE started from
-    /// being reported as one in the way. `getNodeStatus()` reports the same two
-    /// fields either way, so without it the surface would warn about socket
-    /// contention over its own success — which is exactly what the setup flow's
-    /// step 5 shipped.
-    property bool embeddedStartPending: false
-    property string embeddedStartError: ""
-    property bool embeddedStartSucceeded: false
+    /// `callSettings`, not `callPlain`: a refusal is the useful result. It names
+    /// the passphrase that did not unlock the key, the socket in use or the home
+    /// in the way, and the surfaces display it verbatim.
+    readonly property NodeControl nodeControl: NodeControl {
+        callStart: function (passphrase, cb) {
+            root.callSettings("startNode", [passphrase], cb);
+        }
+        callStop: function (cb) { root.callSettings("stopNode", [], cb); }
+        encrypted: root.embeddedEncrypted
+        onFinished: root.refreshNodeStatus()
+    }
+    readonly property bool embeddedStartPending: nodeControl.startPending
+    readonly property string embeddedStartError: nodeControl.startError
+    readonly property bool embeddedStartSucceeded: nodeControl.startSucceeded
+    readonly property bool embeddedStopPending: nodeControl.stopPending
+    readonly property string embeddedStopError: nodeControl.stopError
+    readonly property bool embeddedHeldStopped: nodeControl.heldStopped
 
     // ---- which Embedded requests this host routes -------------------------
     //
@@ -223,39 +226,44 @@ Item {
     /// honest for any caller that does route one.
     readonly property bool embeddedStartHosted: true
 
-    /// "restart" is NOT routed, and this is structural rather than unfinished
-    /// wiring.
+    /// "restart" is routed: `NodeControl.restart` sequences the stop and the
+    /// start, and keeps their refusals apart.
     ///
-    /// A restart is a stop followed by a start, whose two refusals are different
-    /// sentences a user should see separately, and nothing here sequences the
-    /// pair. It belongs to the node's configuration panel.
-    ///
-    /// **Split from `embeddedStartHosted`, which it shared until this change.**
-    /// One flag was right while both acts were unhosted for one shared reason;
-    /// with start hosted, one flag would have enabled a restart that reaches
-    /// nobody — the dead end `embedded-state` exists to remove, re-created one
-    /// state along.
-    readonly property bool embeddedRestartHosted: false
+    /// A flag of its own rather than `embeddedStartHosted`'s, because hosting
+    /// one act says nothing about the other.
+    readonly property bool embeddedRestartHosted: true
 
     /// Re-read what Embedded's home and node are doing.
     ///
     /// Only in Embedded: in the other two modes the answers describe a node
     /// nothing is showing, and `getNodeStatus` probes a control socket. Called
     /// on mode settle and on backend ready rather than polled — the panel is a
-    /// state a user acts on, not a live monitor, and polling belongs with node
-    /// control in Settings › Node.
+    /// state a user acts on, not a live monitor.
     function refreshEmbedded() {
         if (!backend || mode !== "embedded") return;
         callPlain("getEmbeddedIdentity", [], function (reply) {
             root.embeddedHome = reply.home || "";
-            root.embeddedIdentityExists = reply.exists === true;
-            // Read as `!== false` rather than `=== true`, so a reply from a
-            // build that predates this field does not read as an unencrypted
-            // key and start a node unasked. An absent answer means "assume one
-            // is needed", which is the direction that costs a dismissal rather
-            // than a start nobody asked for.
-            root.embeddedEncrypted = reply.encrypted !== false;
+            var exists = reply.exists === true;
+            root.embeddedIdentityExists = exists;
+            // False only for an identity that exists and says so. These are two
+            // assignments, and `RepoList` starts a node as soon as both read
+            // "exists, unencrypted" — so the `encrypted:false` the module
+            // reports for a home with NO identity must not be stored, or it is
+            // still here when an encrypted identity appears and the node is
+            // started without its passphrase.
+            //
+            // `=== false` also keeps a reply from a build that predates this
+            // field from reading as an unencrypted key.
+            root.embeddedEncrypted = !(exists && reply.encrypted === false);
         });
+        refreshNodeStatus();
+    }
+
+    /// Re-read what the node is doing, in any mode.
+    ///
+    /// Not only in Embedded: a mode switch does not stop the node, so Settings ›
+    /// Node has to be able to say it is still running and offer to stop it.
+    function refreshNodeStatus() {
         callPlain("getNodeStatus", [], function (reply) {
             root.embeddedRunning = reply.running === true;
             root.embeddedServing = reply.serving === true;
@@ -271,44 +279,21 @@ Item {
     /// passphrase lives on that surface: handing it out through
     /// `embeddedActionTaken(kind)` would either widen that signal to carry a
     /// plaintext secret or make this host hold one it has no other use for.
-    ///
-    /// `callSettings`, not `callPlain`: a refused start is the useful result —
-    /// it names the passphrase that did not unlock the key, the socket in use
-    /// or the home in the way — and the panel displays it verbatim.
-    ///
-    /// `startPending` is cleared by the REPLY, never by the call having been
-    /// made, so a node that never answers stays `starting` rather than settling
-    /// into "not serving" with its start still in flight.
-    ///
-    /// `startSucceeded` latches on the first success and is never cleared here.
-    /// It answers "did this module put a node on that socket", and stopping or
-    /// crashing afterwards does not make the answer no — while clearing it would
-    /// make this surface warn about contention with a node it started itself,
-    /// which is the defect the field exists to prevent.
     function startEmbeddedNode(passphrase) {
-        if (!backend || embeddedStartPending) return;
-        embeddedStartPending = true;
-        embeddedStartError = "";
-        callSettings("startNode", [passphrase], function (reply) {
-            root.embeddedStartPending = false;
-            if (reply && reply.error) {
-                root.embeddedStartError = reply.error;
-                return;
-            }
-            // Only a `started:true` reply counts. A reply that merely arrived is
-            // not a started node.
-            if (reply && reply.started === true) {
-                root.embeddedStartSucceeded = true;
-            } else {
-                root.embeddedStartError = "the node did not report itself started";
-            }
-            // The node's own report is the authority on what happened; this
-            // asks rather than assuming the start moved `running` and `serving`.
-            root.refreshEmbedded();
-        });
+        if (backend) nodeControl.start(passphrase);
     }
 
-    /// Reload once Embedded gains a node worth asking.
+    /// Restart it, with the passphrase its start will need. Called directly by
+    /// `RepoList` for the reason above.
+    function restartEmbeddedNode(passphrase) {
+        if (backend) nodeControl.restart(passphrase);
+    }
+
+    /// Reload once Embedded gains a node worth asking, or loses the one it had.
+    ///
+    /// Losing it matters since the node can be stopped from here: the reload
+    /// issues no request then, but it drops the rows, which would otherwise go
+    /// on covering the panel that says the node is stopped.
     ///
     /// **The ordering this closes.** `sourceReload` fires one event-loop turn
     /// after the mode settles, while the identity and status replies are a
@@ -325,8 +310,7 @@ Item {
     readonly property Connections embeddedSettled: Connections {
         target: repoList
         function onHasNodeToAskChanged() {
-            if (root.mode === "embedded" && repoList.hasNodeToAsk)
-                repoList.reload();
+            if (root.mode === "embedded") repoList.reload();
         }
     }
 
@@ -402,17 +386,14 @@ Item {
     /// the no-identity state can produce, and be wrong on the day a start
     /// request becomes routable.
     ///
-    /// `restart` reaches nothing, deliberately — see `embeddedRestartHosted`.
-    /// The panel renders it not-enabled and says so, so this is belt and braces
-    /// rather than the only guard.
-    ///
-    /// `start` is hosted and has a branch here, although the panel does not use
-    /// it: `RepoList` calls `startEmbeddedNode` directly, because the passphrase
-    /// a start may need lives on that surface and this signal carries only a
-    /// kind. The branch exists because the flag says the kind is routed, and a
-    /// hosted kind with no branch is the disagreement `routesEmbeddedAction`
-    /// was written to make impossible. It starts with an empty passphrase,
-    /// which is the only value a caller carrying no secret can mean.
+    /// `start` and `restart` are hosted and have a branch here, although the
+    /// panel uses neither: `RepoList` calls `startEmbeddedNode` and
+    /// `restartEmbeddedNode` directly, because the passphrase they may need
+    /// lives on that surface and this signal carries only a kind. The branches
+    /// exist because the flags say the kinds are routed, and a hosted kind with
+    /// no branch is the disagreement `routesEmbeddedAction` was written to make
+    /// impossible. They carry an empty passphrase, which is the only value a
+    /// caller carrying no secret can mean.
     ///
     /// **Routed via `routesEmbeddedAction()` rather than by an `if` per kind**,
     /// because the enablement the panel renders and the routing this performs
@@ -426,6 +407,7 @@ Item {
         if (!routesEmbeddedAction(kind)) return;
         if (kind === "setup") openSetup();
         else if (kind === "start") startEmbeddedNode("");
+        else if (kind === "restart") restartEmbeddedNode("");
     }
 
     /// Whether this host routes a request of this kind — the same question the
@@ -464,6 +446,7 @@ Item {
         }
         setupOpen = false;
         settingsOpen = true;
+        refreshNodeStatus();
     }
 
     onCapsJsonChanged: {
@@ -670,6 +653,10 @@ Item {
     /// lowering one raises nothing. Neither observable alone can see that.
     readonly property bool   settingsShown: settingsPane.visible
     readonly property bool   setupShown:    setupPane.visible
+
+    /// What the module's node is doing, as Settings › Node reports it. See
+    /// `NodeSection.situation` for the values.
+    readonly property string nodeSituation: settingsPanel.node.situation
 
     // ---- state only the end-to-end layer can assert on --------------------
     //
@@ -1238,6 +1225,11 @@ Item {
                 saveSetting: function (key, value, cb) {
                     root.callSettings("setSetting", [key, value], cb);
                 }
+                node.control: root.nodeControl
+                node.mode: root.mode
+                node.identityExists: root.embeddedIdentityExists
+                node.running: root.embeddedRunning
+                node.serving: root.embeddedServing
                 // Closing just lowers the overlay. Because settings were never
                 // pushed onto the navigation stack, the screen underneath is
                 // untouched and the user lands exactly where they were — deep
