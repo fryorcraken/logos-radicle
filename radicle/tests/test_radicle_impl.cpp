@@ -1760,6 +1760,80 @@ LOGOS_TEST(the_rad_auth_advice_survives_for_a_local_home_with_no_profile)
 }
 
 // ---------------------------------------------------------------------------
+// Embedded with an identity: what the write probe says through the module.
+// ---------------------------------------------------------------------------
+
+LOGOS_TEST(embedded_can_write_with_a_plaintext_key_and_not_with_an_encrypted_one)
+{
+    // Two homes, so an answer hardcoded either way fails one leg.
+    ScopedUnsetEnv noPassphrase("RAD_PASSPHRASE");
+    ScopedUnsetEnv noAgent("SSH_AUTH_SOCK");
+
+    {
+        ScopedXdgDataHome xdg("embedded-can-write-plain");
+        auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                    SettingsStore{scratchSettingsPath("emb-can-write-plain")});
+        impl.setSetting("mode", "embedded");
+        LOGOS_ASSERT_TRUE(
+            parse(impl.createEmbeddedIdentity("tester", ""))["created"].get<bool>());
+
+        const auto caps = parse(impl.getCapabilities());
+        LOGOS_ASSERT_TRUE(caps["canWriteLocal"].get<bool>());
+        LOGOS_ASSERT_EQ(caps["writeUnavailableReason"].get<std::string>(), std::string(""));
+
+        const std::string nodeId = caps["nodeId"].get<std::string>();
+        LOGOS_ASSERT_FALSE(nodeId.empty());
+        LOGOS_ASSERT_EQ(parse(impl.getEmbeddedIdentity())["nodeId"].get<std::string>(), nodeId);
+    }
+    {
+        ScopedXdgDataHome xdg("embedded-can-write-sealed");
+        auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                    SettingsStore{scratchSettingsPath("emb-can-write-sealed")});
+        impl.setSetting("mode", "embedded");
+        LOGOS_ASSERT_TRUE(
+            parse(impl.createEmbeddedIdentity("tester", "correct horse battery"))["created"]
+                .get<bool>());
+
+        const auto caps = parse(impl.getCapabilities());
+        LOGOS_ASSERT_TRUE(caps["localAvailable"].get<bool>());
+        LOGOS_ASSERT_FALSE(caps["canWriteLocal"].get<bool>());
+        LOGOS_ASSERT_FALSE(caps["writeUnavailableReason"].get<std::string>().empty());
+    }
+}
+
+LOGOS_TEST(the_rad_auth_advice_for_a_locked_key_is_given_in_local_and_not_in_embedded)
+{
+    // One home and one encrypted key, read in both modes, so the mode is the
+    // only thing that can move the wording. A message that ignored the mode
+    // fails one of the two legs.
+    ScopedUnsetEnv noPassphrase("RAD_PASSPHRASE");
+    ScopedUnsetEnv noAgent("SSH_AUTH_SOCK");
+    ScopedXdgDataHome xdg("locked-key-advice");
+
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                SettingsStore{scratchSettingsPath("locked-key-advice")});
+    impl.setSetting("mode", "embedded");
+    LOGOS_ASSERT_TRUE(
+        parse(impl.createEmbeddedIdentity("tester", "correct horse battery"))["created"]
+            .get<bool>());
+
+    const auto embedded = parse(impl.getCapabilities());
+    LOGOS_ASSERT_TRUE(embedded["localAvailable"].get<bool>());
+    LOGOS_ASSERT_FALSE(embedded["canWriteLocal"].get<bool>());
+    const std::string embeddedReason = embedded["writeUnavailableReason"].get<std::string>();
+    LOGOS_ASSERT_TRUE(embeddedReason.find("rad auth") == std::string::npos);
+    LOGOS_ASSERT_CONTAINS(embeddedReason, std::string("passphrase"));
+
+    impl.setSetting("radHome", embedded["radHome"].get<std::string>());
+    impl.setSetting("mode", "local");
+    const auto local = parse(impl.getCapabilities());
+    LOGOS_ASSERT_EQ(local["radHome"].get<std::string>(), embedded["radHome"].get<std::string>());
+    LOGOS_ASSERT_FALSE(local["canWriteLocal"].get<bool>());
+    LOGOS_ASSERT_CONTAINS(local["writeUnavailableReason"].get<std::string>(),
+                          std::string("rad auth"));
+}
+
+// ---------------------------------------------------------------------------
 // The embedded identity: reading what is there, and creating it.
 // ---------------------------------------------------------------------------
 
