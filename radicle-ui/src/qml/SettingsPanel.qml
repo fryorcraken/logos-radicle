@@ -50,6 +50,10 @@ Item {
     /// and the git preflight readout.
     property var caps: ({})
 
+    /// The node section, for the host to wire: `node.control`, `node.mode` and
+    /// the rest of what NodeSection.qml reads.
+    readonly property alias node: nodeSection
+
     /// The user is done here. The HOST decides what that means — see the
     /// close control below for why this panel does not close itself.
     signal closed()
@@ -289,6 +293,18 @@ Item {
                             : []
             unavailableReason: panel.caps.modeUnavailableReason || ""
             onModeChosen: function (mode) { panel.apply("mode", mode); }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: Theme.border
+        }
+
+        NodeSection {
+            id: nodeSection
+            objectName: "nodeSection"
+            Layout.fillWidth: true
         }
 
         Rectangle {
