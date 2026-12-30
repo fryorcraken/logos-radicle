@@ -242,18 +242,19 @@ Item {
     function refreshEmbedded() {
         if (!backend || mode !== "embedded") return;
         callPlain("getEmbeddedIdentity", [], function (reply) {
-            // Read as `!== false` rather than `=== true`, so a reply from a
-            // build that predates this field does not read as an unencrypted
-            // key and start a node unasked. An absent answer means "assume one
-            // is needed", which is the direction that costs a dismissal rather
-            // than a start nobody asked for.
-            root.embeddedEncrypted = reply.encrypted !== false;
-            // After `encrypted`: each assignment moves the state by itself, and
-            // an identity seen to exist while `encrypted` still held the empty
-            // home's `false` was started with no passphrase, which greeted a
-            // user who had just encrypted their key with a refusal.
             root.embeddedHome = reply.home || "";
-            root.embeddedIdentityExists = reply.exists === true;
+            var exists = reply.exists === true;
+            root.embeddedIdentityExists = exists;
+            // False only for an identity that exists and says so. These are two
+            // assignments, and `RepoList` starts a node as soon as both read
+            // "exists, unencrypted" — so the `encrypted:false` the module
+            // reports for a home with NO identity must not be stored, or it is
+            // still here when an encrypted identity appears and the node is
+            // started without its passphrase.
+            //
+            // `=== false` also keeps a reply from a build that predates this
+            // field from reading as an unencrypted key.
+            root.embeddedEncrypted = !(exists && reply.encrypted === false);
         });
         refreshNodeStatus();
     }
