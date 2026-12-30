@@ -30,6 +30,8 @@ const USAGE = `usage: node .claude/skills/verify-radicle/drive.mjs COMMAND [--ru
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const BASECAMP = path.join(ROOT, "result-basecamp/bin/LogosBasecamp");
 const LGX_DIR = path.join(ROOT, ".scaffold/basecamp/lgx");
+const INSTALLED = path.join(ROOT, ".scaffold/basecamp/e2e-installed");
+const LGPM = path.join(ROOT, "result-lgpm/bin/lgpm");
 const MODULES = [
   { name: "radicle", slot: "modules", lgx: "01-radicle.lgx" },
   { name: "radicle_ui", slot: "plugins", lgx: "02-radicle_ui.lgx" },
@@ -220,21 +222,12 @@ async function pick(qml, name, flags) {
 
 // ---- start ----------------------------------------------------------------
 
+// Basecamp 0.4 refuses an app whose files differ from its manifest, so lgpm
+// installs the packages, as it does for the e2e layer, and each run copies them.
 function stage(userDir) {
+  execFileSync("sh", [path.join(ROOT, "radicle-ui/tests/stage-e2e-modules.sh")], { stdio: ["ignore", "ignore", "inherit"] });
   for (const m of MODULES) {
-    const lgx = path.join(LGX_DIR, m.lgx);
-    const dest = path.join(userDir, m.slot, m.name);
-    const variant = `linux-${{ x64: "amd64", arm64: "arm64" }[process.arch]}-dev`;
-    fs.mkdirSync(dest, { recursive: true });
-    const tar = (...args) => execFileSync("tar", ["-xzf", fs.realpathSync(lgx), "-C", dest, "--no-same-owner", "--mode=u+w", ...args]);
-    const names = execFileSync("tar", ["-tzf", fs.realpathSync(lgx)], { encoding: "utf8", maxBuffer: 1 << 26 }).split("\n");
-    const dot = names.some((n) => n.startsWith("./")) ? "./" : "";
-    if (!names.some((n) => n.startsWith(`${dot}variants/${variant}/`))) {
-      fail(`${m.lgx} has no ${variant} variant; build with: lgs basecamp build --variant lgx`);
-    }
-    tar(`${dot}manifest.json`);
-    tar(`--strip-components=${dot ? 3 : 2}`, `${dot}variants/${variant}`);
-    fs.writeFileSync(path.join(dest, "variant"), `${variant}\n`);
+    fs.cpSync(path.join(INSTALLED, m.slot, m.name), path.join(userDir, m.slot, m.name), { recursive: true });
   }
 }
 
@@ -278,7 +271,7 @@ async function until(what, secs, probe) {
 async function start(paths, flags) {
   if (process.platform !== "linux") fail("this driver supports Linux only");
   if (fs.existsSync(paths.state)) fail("this run already exists; use: stop, or another --run NAME");
-  if (!fs.existsSync(BASECAMP)) fail(`no ${BASECAMP}; build it as SKILL.md "Launch" says`);
+  for (const f of [BASECAMP, LGPM]) if (!fs.existsSync(f)) fail(`no ${f}; build it as SKILL.md "Launch" says`);
   for (const m of MODULES) if (!fs.existsSync(path.join(LGX_DIR, m.lgx))) fail(`no ${m.lgx}; run: lgs basecamp build --variant lgx`);
 
   fs.rmSync(paths.scratch, { recursive: true, force: true });
