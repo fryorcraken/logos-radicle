@@ -2541,8 +2541,7 @@ LOGOS_TEST(a_too_long_socket_is_reported_before_a_start_is_attempted)
 LOGOS_TEST(unloading_the_module_stops_the_node_and_frees_its_socket)
 {
     // The host runs `aboutToUnload` and then ends the module's process. A node
-    // still running at that point leaves its control socket FILE behind, and the
-    // next session's start fails with "already running".
+    // still running at that point dies without unlinking its control socket.
     ScopedXdgDataHome xdg("node-unload");
 
     // Short and unique: the default lands under the scratch data dir, which can
@@ -2573,7 +2572,6 @@ LOGOS_TEST(unloading_the_module_stops_the_node_and_frees_its_socket)
     LOGOS_ASSERT_FALSE(status["serving"].get<bool>());
     LOGOS_ASSERT_FALSE(std::filesystem::exists(socket));
 
-    // What the user sees: the next session starts the same node.
     auto next = makeRadicleImpl(SeedClient{}, LocalStore{}, SettingsStore{path});
     next.setSetting("mode", "embedded");
     LOGOS_ASSERT_FALSE(parse(next.startNode("")).contains("error"));
