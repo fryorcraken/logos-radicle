@@ -31,7 +31,7 @@ use crate::local::{error, open_storage, parse_rid};
 
 /// Load a signer for the local node's key.
 ///
-/// This mirrors `Profile::signer()` (`radicle-0.25.1/src/profile.rs:324`)
+/// This mirrors `Profile::signer()` (`radicle-0.26.0/src/profile.rs:334`)
 /// rather than calling it, for the same reason `local::open_storage` mirrors
 /// `Profile::load()`: `Profile::load` resolves `RAD_HOME`/`HOME` itself
 /// (redundant — the C++ side already did that, and doing it twice is how the

@@ -11,7 +11,7 @@ name = "radicle_local_ffi"
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-radicle = "0.25"
+radicle = "0.26"
 # The node daemon, linked as a library and driven in-process — NOT spawned as a
 # binary. Phase 0 established that `Runtime::init`/`run` + `Handle::shutdown` is
 # a real start/stop lifecycle and that every process-global act (signal
@@ -38,7 +38,7 @@ radicle = "0.25"
 #    and no panic hook, by design.
 #  - `socket2` tunes socket options; its absence costs nothing observable here.
 #
-# It resolves the same `radicle 0.25.1` this crate already pins, so there is one
+# It resolves the same `radicle` this crate already pins, so there is one
 # `radicle`, one `git2` and one `libgit2-sys` in the graph. Two copies would
 # mean two libgit2 statics and incompatible handle types across the FFI
 # boundary, which is why that is worth re-checking on any version bump.
@@ -49,7 +49,7 @@ radicle = "0.25"
 # them the `gix-*` family radicle-fetch uses for the wire protocol) and
 # invalidated the vendor hash. Bumping that hash is a required part of any
 # change here — `cargo build`/`clippy`/`test` are all blind to it.
-radicle-node = { version = "0.21.1", default-features = false }
+radicle-node = { version = "0.22", default-features = false }
 # Only for the `Signal` enum, which `Runtime::init` takes a `Receiver` of.
 # radicle-node does not re-export it, so it has to be named directly.
 #
@@ -58,15 +58,15 @@ radicle-node = { version = "0.21.1", default-features = false }
 # Basecamp, whose signal disposition is not ours to change. The library half of
 # radicle-node calls it nowhere — only its `main.rs` does — and the channel
 # being caller-supplied is exactly what makes an embedded node possible.
-radicle-signals = "0.12.1"
+radicle-signals = "0.12.2"
 serde_json = "1"
 # `radicle::git::raw` re-exports only part of git2 — `Delta` and `Sort`, which
 # the diff and commit-log reads need, are crate-private there. Depending on
-# git2 directly is safe *because the version matches what radicle 0.25 already
+# git2 directly is safe *because the version matches what radicle already
 # resolves to*: two different git2 majors would mean two libgit2 statics and
 # incompatible handle types across the boundary. Keep this pin in step with
 # radicle's own whenever radicle is upgraded.
-git2 = "0.21"
+git2 = "0.22"
 # Only for `serde::Serialize` as a trait bound when re-serializing the crate's
 # own state enums; no derives of our own.
 serde = "1"

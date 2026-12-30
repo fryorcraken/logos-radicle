@@ -40,7 +40,7 @@
 //! write that down than to let someone find it: the reactor, the worker pool and
 //! the control listener are threads `radicle-node` spawns, none of them behind
 //! our boundary, and `Runtime::run` itself ends with `self.pool.run().unwrap()`
-//! and `self.reactor.join().unwrap()` (`runtime.rs:300-301`) — so a worker-pool
+//! and `self.reactor.join().unwrap()` (`runtime.rs:298-299`) — so a worker-pool
 //! or reactor failure panics rather than returning `Err`.
 //!
 //! What that means concretely is the failure shape [`status`] is built around: a
@@ -56,7 +56,7 @@
 //! ended (`running` false) and a socket that has gone (`serving` false), which
 //! covers a `run()` that returned or panicked outright. It does **not** catch a
 //! node whose control listener still accepts while its workers are dead: that
-//! thread is detached and never joined (`runtime.rs:303-304`), so the connect
+//! thread is detached and never joined (`runtime.rs:301-302`), so the connect
 //! succeeds. Distinguishing that needs a command round trip, and the crate's own
 //! `Node::is_running()` does exactly that with a **30-second** read timeout
 //! (`command.rs:24`) — which, in this very state, blocks for the full 30 seconds
@@ -146,7 +146,7 @@ struct Node {
     /// A clone of the runtime's handle, kept because `run()` consumes the
     /// `Runtime`. `Handle::shutdown()` is the other stop path, and is idempotent
     /// — guarded by a `compare_exchange` on an `AtomicBool`
-    /// (`handle.rs:357-363`) — so using both is safe.
+    /// (`handle.rs:362-368`) — so using both is safe.
     handle: radicle_node::runtime::handle::Handle,
     /// The thread `run()` is on.
     ///
@@ -167,7 +167,7 @@ impl Node {
     /// **`Node` deliberately has no `Drop` impl, and cannot easily be given
     /// one.** Making the invariant structural that way is the obvious next move
     /// and it does not compile: `Handle::shutdown` takes `self` by value
-    /// (`handle.rs:355`), so the `self.handle.shutdown()` below is a partial move
+    /// (`handle.rs:360`), so the `self.handle.shutdown()` below is a partial move
     /// out of `self`, which Rust permits only for a type that is not `Drop`.
     /// Anyone reaching for `impl Drop for Node` will hit that here, and the
     /// answer is that the guarantee is maintained by review instead: every path
@@ -176,10 +176,10 @@ impl Node {
     ///
     /// **That is the point of this being a method rather than inline code in
     /// [`stop`].** `Runtime::init` spawns the reactor and the whole worker pool
-    /// and binds the control socket BEFORE it returns (`runtime.rs:226`, `:234`,
-    /// `:249`), and `radicle-node` has **no `Drop` impl for `Runtime` or
+    /// and binds the control socket BEFORE it returns (`runtime.rs:224`, `:232`,
+    /// `:247`), and `radicle-node` has **no `Drop` impl for `Runtime` or
     /// `ControlSocket`** — the socket file is unlinked only on `run()`'s success
-    /// path (`runtime.rs:307`). So dropping a `Node` does not stop anything: it
+    /// path (`runtime.rs:305`). So dropping a `Node` does not stop anything: it
     /// detaches the threads, leaves the socket bound, and leaves the socket file
     /// on disk, after which every later start fails inside `Runtime::bind` with
     /// `AlreadyRunning` and nothing can explain why. Every path that gives up a
@@ -190,7 +190,7 @@ impl Node {
         // The channel is the one an embedder owns; `Handle::shutdown()` is the
         // one that works even if the runtime's signal thread has already exited.
         // Neither subsumes the other, and using both is safe because `shutdown`
-        // is idempotent, guarded by a `compare_exchange` (`handle.rs:357-363`).
+        // is idempotent, guarded by a `compare_exchange` (`handle.rs:362-368`).
         // Failures are ignored here on purpose — what matters is whether the
         // THREAD ended, which is checked below; a handle whose socket has
         // already gone is a node that is already stopping.
@@ -271,7 +271,7 @@ fn locked() -> std::sync::MutexGuard<'static, Option<Node>> {
 /// and it is a **30-second blocking call in exactly the state this function
 /// exists to detect.** `is_running` sends a `Status` command and reads the
 /// reply with `DEFAULT_TIMEOUT`, which is 30 seconds
-/// (`radicle-0.25.1/src/node/command.rs:24`). A half-dead node — one whose
+/// (`radicle-0.26.0/src/node/command.rs:24`). A half-dead node — one whose
 /// control listener thread still accepts, because `run()` detaches it and never
 /// joins it, but whose worker pool or reactor has died — accepts the connection
 /// and then never answers. So the probe blocks for the full 30 seconds, and
@@ -471,8 +471,8 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     let home_path = PathBuf::from(home);
 
     // **Not `Profile::load()`, and that is the whole of the isolation guarantee
-    // at this layer.** `Profile::load` calls `profile::home()` (`profile.rs:278`,
-    // `:509`), which reads `RAD_HOME` and then `$HOME/.radicle` — so a node
+    // at this layer.** `Profile::load` calls `profile::home()` (`profile.rs:284`,
+    // `:521`), which reads `RAD_HOME` and then `$HOME/.radicle` — so a node
     // started through it could be aimed at the user's own profile by an
     // environment this module never set. Embedded's promise is a separate
     // identity, and it has to hold structurally rather than because nothing
@@ -485,7 +485,7 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     // reason.
     //
     // **And `Home::load`, not `Home::new`.** `Home::new` *creates* the directory
-    // and all four subdirectories if they are missing (`profile.rs:586-602`),
+    // and all four subdirectories if they are missing (`profile.rs:598-614`),
     // which is right for `init_profile` — it is making a home — and wrong here.
     // Starting a node must never bring a home into existence: against a typo'd
     // or not-yet-created path, `new` would silently leave an empty Radicle home
@@ -524,7 +524,7 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     //
     // Outbound-only is still the default, but it is now the default *in the
     // file*: a home whose `config.json` has never set `listen` deserializes it
-    // as `vec![]` (`#[serde(default)]` on `node/config.rs:601`). That is a
+    // as `vec![]` (`#[serde(default)]` on `node/config.rs:603`). That is a
     // better guarantee than the override was, because the default and a user's
     // choice now arrive through one mechanism instead of a default that
     // silently outranked the setting.
@@ -574,8 +574,8 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     // starts "from here on the runtime must be shut down on every path" — which
     // is true, and could be misread as saying `init`'s own failure is handled.
     //
-    // `Runtime::init` builds in order: reactor (`runtime.rs:226`), worker pool
-    // (`:234`), then `bind` (`:249`) — the socket LAST. Nothing in radicle-node
+    // `Runtime::init` builds in order: reactor (`runtime.rs:224`), worker pool
+    // (`:232`), then `bind` (`:247`) — the socket LAST. Nothing in radicle-node
     // implements `Drop` for `Runtime`, `Reactor`, `Pool` or `ControlSocket` (the
     // crate's only `impl Drop` is in its own test helper). So a failure at the
     // bind step drops a running reactor and a full worker pool, detaching them,
@@ -613,10 +613,10 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     //
     // `Runtime::init` is not a passive constructor. Its own doc comment says
     // "This function spawns threads", and by the time it returns the reactor
-    // (`runtime.rs:226`) and every worker (`:234`) are running and the control
-    // socket is bound (`:249`). `radicle-node` has no `Drop` for `Runtime` or
+    // (`runtime.rs:224`) and every worker (`:232`) are running and the control
+    // socket is bound (`:247`). `radicle-node` has no `Drop` for `Runtime` or
     // `ControlSocket`, and the socket file is unlinked only on `run()`'s success
-    // path (`:307`).
+    // path (`:305`).
     //
     // So a bare `?` on the spawn below would detach the reactor and the whole
     // worker pool, leave the socket bound with nothing registered to stop it,
@@ -741,7 +741,7 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     //
     // **What this wait does and does not catch, since the two are easily
     // confused.** `Runtime::init` binds the socket before it returns
-    // (`runtime.rs:249`), so by the time we get here a connect almost always
+    // (`runtime.rs:247`), so by the time we get here a connect almost always
     // succeeds immediately and this loop completes on its first iteration — and
     // deleting the wait entirely leaves the test suite green, which
     // `tests/node_lifecycle.rs` records honestly rather than claiming otherwise.
@@ -750,7 +750,7 @@ fn start_inner(home: &str, socket: &str, passphrase: &str) -> Result<String, Str
     // before serving, which the `is_finished` check below turns into a fast,
     // explanatory failure instead of a success. `Runtime::run` ends with
     // `self.pool.run().unwrap()` and `self.reactor.join().unwrap()`
-    // (`runtime.rs:300-301`), so a worker-pool or reactor failure panics rather
+    // (`runtime.rs:298-299`), so a worker-pool or reactor failure panics rather
     // than returning `Err` — the module docs' half-dead shape. This is where it
     // is cheapest to report.
     let deadline = Instant::now() + START_TIMEOUT;
@@ -1087,7 +1087,7 @@ pub fn restart_required(home: &str) -> bool {
 /// green.
 ///
 /// `Handle::config()` round-trips `Command::Config` over the control socket
-/// (`radicle-node-0.21.1/src/control.rs:131`), so the answer is the object the
+/// (`radicle-node-0.22.0/src/control.rs:131`), so the answer is the object the
 /// node is actually running with — not a re-read of `config.json`, which the
 /// mutation leaves untouched and which therefore cannot discriminate.
 ///

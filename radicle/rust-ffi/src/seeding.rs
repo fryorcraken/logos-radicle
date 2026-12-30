@@ -4,7 +4,7 @@
 //! from `localListRepos("seeded")`
 //!
 //! Per-repo policies are rows in `<home>/node/policies.db`, reached through
-//! `Home::policies_mut()` (`radicle-0.25.1/src/profile.rs:719`).
+//! `Home::policies_mut()` (`radicle-0.26.0/src/profile.rs:738`).
 //! `config.json`'s `node.seedingPolicy` is only the *default* applied when no
 //! row matches, and nothing here touches it. So a seeding change is visible at
 //! once and never sets `restartRequired`, unlike a configuration change.
@@ -18,14 +18,14 @@
 //! ## Two ways the store's API misleads
 //!
 //! **The `seeding` table holds block rows as well as allow rows.**
-//! `seed_policies()` returns every row (`node/policy/store.rs:320`), and a
+//! `seed_policies()` returns every row (`node/policy/store.rs:321`), and a
 //! `Block` row is a repository this node has been told *not* to replicate.
 //! Reporting one as seeded would be the exact opposite of the truth, so `list`
 //! filters on `policy.is_allow()`.
 //!
 //! **`seed`/`unseed` return `change_count() > 0`, not "it is now so."**
 //! Re-seeding at a scope the row already has changes nothing and returns
-//! `false` (`store.rs:136-147`). `seed` therefore does not report that boolean:
+//! `false` (`store.rs:137-148`). `seed` therefore does not report that boolean:
 //! asking for a scope a repository already has is not a failure, and the
 //! success shape is the policy. `unseed` does report it, because
 //! `{"unseeded":bool}` is exactly the "was there one to remove" distinction a
@@ -38,7 +38,7 @@ use serde_json::json;
 /// Open the policy store under `home` for writing.
 ///
 /// `Home::load`, never `Home::new`: `new` creates the home and all four
-/// subdirectories if they are missing (`profile.rs:586-602`), so against a
+/// subdirectories if they are missing (`profile.rs:598-614`), so against a
 /// typo'd path it would leave an empty Radicle home on disk and then fail. The
 /// same reasoning `node.rs` records for starting a node — seeding must not
 /// bring a home into existence either.
@@ -60,7 +60,7 @@ fn open(home: &str) -> Result<radicle::node::policy::store::StoreWriter, String>
 /// The scope a caller asked for, or a refusal naming both valid ones.
 ///
 /// `Scope::from_str` already accepts exactly `all` and `followed`
-/// (`node/policy.rs:184-194`), but its error names neither — and the spec
+/// (`node/policy.rs:190-200`), but its error names neither — and the spec
 /// requires a refusal that does, because the difference between the two decides
 /// whether a private repository replicates at all.
 fn parse_scope(scope: &str) -> Result<Scope, String> {
@@ -118,7 +118,7 @@ fn list_inner(home: &str) -> Result<String, String> {
 /// -> `{"rid":"rad:…","scope":"all"|"followed"}` or `{"error":"…"}`
 ///
 /// Re-seeding at a different scope replaces the scope rather than adding a
-/// second row — the store's own `ON CONFLICT DO UPDATE` (`store.rs:138-141`) —
+/// second row — the store's own `ON CONFLICT DO UPDATE` (`store.rs:139-142`) —
 /// so a caller changing its mind does not have to unseed first.
 pub fn seed(home: &str, rid: &str, scope: &str) -> String {
     match seed_inner(home, rid, scope) {

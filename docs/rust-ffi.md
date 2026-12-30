@@ -41,7 +41,7 @@ when it has an `extern "C"` wrapper *and* someone writes its declaration here,
 and the two can drift. `tests/profile_init.rs` pins the init prototype's
 parameters against the header's own text for that reason.
 
-## Reading local storage — confirmed against heartwood (crates/radicle, v0.25.1)
+## Reading local storage — confirmed against heartwood (crates/radicle, v0.26.0)
 
 - **Git-native (repos, tree, blob, commit)**:
   `radicle::storage::git::Storage::open(path, info: UserInfo)` opens the
@@ -86,9 +86,14 @@ is used when *signing*, which this never does, so the private key stays
 encrypted and untouched. Confirmed empirically: the fixtures init a profile
 with `None` for the passphrase and the read path works against it.
 
-**`radicle 0.25.1` / `radicle-oid 0.2.2` need no pin.** An older memory records
-`radicle = "0.24"` failing until `radicle-oid` was pinned to `0.2.0`; that does
-not apply to this version line.
+**`Cargo.lock` holds eight Radicle crates below their newest patch release, on
+purpose.** The Radicle 1.12 release published patches such as `radicle-core
+0.5.1` that satisfy 0.26's requirements but need rustc 1.92, and the Nix build
+compiles with `nixpkgs-fetch`'s rustc. `cargo test` on a newer local toolchain
+does not notice; the Nix build stops with "rustc … is not supported by the
+following packages". So do not run a bare `cargo update` here. Use
+`cargo update <crate> --precise <version>` for the crates the error names, or
+move `nixpkgs-fetch` first.
 
 ## `git` reaches Radicle only through the process's own `PATH`
 
@@ -139,7 +144,7 @@ flag that exists is one a future UI can pass by accident.
 
 **This guard is a second line, not the only one, and the file used to say
 otherwise.** It claimed `Keystore::init` "would overwrite happily". It does
-not: `radicle-crypto-0.19.0/src/ssh/keystore.rs:121-133` checks both key paths
+not: `radicle-crypto-0.20.0/src/ssh/keystore.rs:124-136` checks both key paths
 and returns `AlreadyInitialized`. Deleting our guard left every test in
 `tests/profile_init.rs` green at the time, because the crate caught every case.
 
@@ -162,7 +167,7 @@ embeds the path too. `a_second_init_is_refused_and_leaves_the_first_identity_int
 therefore asserts on the distinguishing wording, verified by mutation.
 
 **There are three home states, not two, and the third is the one that bites.**
-`Profile::init` writes the keystore *first* (`profile.rs:241`) and then runs
+`Profile::init` writes the keystore *first* (`profile.rs:247`) and then runs
 seven more fallible operations, each with a `?`. If any fails — a full disk, a
 permissions hiccup, the process killed — the key files are on disk and nothing
 removes them. So a home can be:
@@ -188,7 +193,7 @@ unrelated files is not swept away on our advice.
 
 **Why `config.json` is the completeness marker and `storage/` is not.**
 `Home::new` creates all four subdirectories up front — `storage`, `keys`,
-`node`, `cobs` (`profile.rs:595-599` via `subdirectories()` at `:654`) —
+`node`, `cobs` (`profile.rs:607-611` via `subdirectories()` at `:666`) —
 *before* any key is written. So `storage/` is present in the `Partial` state
 too, and keying on it restores the original bug exactly. Verified by mutation,
 and pinned by
@@ -307,7 +312,7 @@ on the C++ side.
 
 **`Home::load`, not `Home::new`** — the distinction matters enough that naming
 the wrong one here was itself a review finding. `Home::new` *creates* the home
-and all four subdirectories if they are missing (`profile.rs:586-602`), which is
+and all four subdirectories if they are missing (`profile.rs:598-614`), which is
 right for `init_profile`, whose job is to make a home, and wrong for starting a
 node: against a typo'd path it would silently leave an empty Radicle home on
 disk and then fail with "no signing key", reporting the second problem after
@@ -323,9 +328,9 @@ it in both directions, which is what separates "the passphrase is required" from
 
 **`Runtime::init` is not a constructor — it starts everything.** By the time it
 returns, the reactor thread and the whole worker pool are running and the
-control socket is bound (`runtime.rs:226`, `:234`, `:249`), and `radicle-node`
+control socket is bound (`runtime.rs:224`, `:232`, `:247`), and `radicle-node`
 has **no `Drop` impl** for `Runtime` or `ControlSocket`; the socket file is
-unlinked only on `run()`'s success path (`:307`). So *dropping* a runtime stops
+unlinked only on `run()`'s success path (`:305`). So *dropping* a runtime stops
 nothing — it detaches the threads and leaves the socket bound and its file on
 disk, after which every later start fails inside `Runtime::bind` with
 `AlreadyRunning` and nothing explains why. That is why `Node::shut_down` takes
@@ -342,7 +347,7 @@ decide under it, and release before doing anything that waits.
 
 **Never probe the control socket with `Node::is_running()`.** It sends a `Status`
 command and reads the reply with a **30-second** timeout
-(`radicle-0.25.1/src/node/command.rs:24`) — and it blocks for the full 30
+(`radicle-0.26.0/src/node/command.rs:24`) — and it blocks for the full 30
 seconds in exactly the half-dead state worth detecting, because the control
 listener is detached and still accepts while nothing answers. This module's calls
 arrive serialized, so one such probe freezes every `remote*` call and every local

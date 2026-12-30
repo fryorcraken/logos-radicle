@@ -161,7 +161,7 @@ impl<R: Read> Read for EndObserved<R> {
 ///
 /// **There are three states, not two, and missing the third is a trap.**
 /// `Profile::init` writes the keystore *first* and then performs seven more
-/// fallible steps (`radicle-0.25.1/src/profile.rs:240-266`: `Config::init`,
+/// fallible steps (`radicle-0.26.0/src/profile.rs:246-272`: `Config::init`,
 /// `Storage::open`, `policies_mut`, `notifications_mut`, `database_mut().init`,
 /// `cobs_db_mut`, `migrate`), each with a `?`. If any of them fails — a full
 /// disk, a permissions hiccup, the process killed — the key files are already
@@ -192,12 +192,12 @@ pub enum HomeState {
 /// The obvious pair of markers would be `storage/` and `config.json`. Only the
 /// second works, and the reason is ordering rather than taste: `Home::new`
 /// creates **all four subdirectories up front** — `storage`, `keys`, `node`,
-/// `cobs` (`profile.rs:595-599`, via `subdirectories()` at `:654`) — before a
+/// `cobs` (`profile.rs:607-611`, via `subdirectories()` at `:666`) — before a
 /// single key is written. So `storage/` is present in the partial state too,
 /// and using it as the marker would classify every broken home as complete,
 /// which is the bug this enum exists to fix.
 ///
-/// `config.json` is a *file*, written by `Config::init` at `profile.rs:242` —
+/// `config.json` is a *file*, written by `Config::init` at `profile.rs:248` —
 /// the very next statement after `keystore.init`. It exists only if keygen
 /// succeeded and init got at least one step further, which is exactly the
 /// question being asked.
@@ -278,7 +278,7 @@ pub fn profile_exists(home: &str) -> bool {
 /// ## What this reads, and the invariant it deliberately breaks
 ///
 /// `Keystore::is_encrypted` opens the **secret** key file
-/// (`radicle-crypto-0.19.0/src/ssh/keystore.rs:229`), where every other read on
+/// (`radicle-crypto-0.20.0/src/ssh/keystore.rs:232`), where every other read on
 /// this path touches only `keys/radicle.pub` — see `env::node_id` and
 /// `radicle_impl.h`'s note that reads never need the passphrase. Opening it is
 /// still not *unlocking* it: `ssh_key::PrivateKey::read_openssh_file` parses the
@@ -321,7 +321,7 @@ pub fn key_encrypted(home: &str) -> String {
 /// **The crate already refuses too, and saying otherwise would be wrong.** An
 /// earlier version of this comment claimed `Keystore::init` "would happily
 /// write a new key over an old one", which is false:
-/// `radicle-crypto-0.19.0/src/ssh/keystore.rs:121-133` checks both the secret
+/// `radicle-crypto-0.20.0/src/ssh/keystore.rs:124-136` checks both the secret
 /// and public key paths and returns `Error::AlreadyInitialized`. Verified by
 /// deleting the guard below — all nine tests in `tests/profile_init.rs` still
 /// passed, because the crate caught every case. That matters to record
@@ -354,7 +354,7 @@ pub fn key_encrypted(home: &str) -> String {
 /// ## The half-created home, which is neither of the above
 ///
 /// `Profile::init` writes the keystore first and then runs seven more fallible
-/// steps (`profile.rs:240-266`). Any of them failing leaves key files on disk
+/// steps (`profile.rs:246-272`). Any of them failing leaves key files on disk
 /// with no profile around them, and nothing cleans up.
 ///
 /// A two-state check would then call that home *occupied* for ever, and with no
@@ -377,7 +377,7 @@ pub fn key_encrypted(home: &str) -> String {
 /// writes happen with no prompt, at the cost of a secret sitting in plaintext.
 ///
 /// An empty string maps to `None` here because that is what `ssh-keygen` does
-/// and what `radicle`'s own `env::passphrase()` does (`profile.rs:113`) —
+/// and what `radicle`'s own `env::passphrase()` does (`profile.rs:117`) —
 /// three places agreeing that "" means "no passphrase" is better than this one
 /// inventing a fourth meaning. The consequence is reported back as `encrypted`
 /// so the caller states the outcome rather than assuming it followed the input.
@@ -463,7 +463,7 @@ fn admit<'a>(home: &'a str, alias: &str, passphrase: &str) -> Result<Admitted<'a
     // filesystem exactly as it found it.
     //
     // NOT the only guard: `Keystore::init` refuses an existing keystore too
-    // (keystore.rs:121-133). This one earns its place by firing BEFORE
+    // (keystore.rs:124-136). This one earns its place by firing BEFORE
     // `Home::new` creates the directory tree, and by naming the consequence
     // rather than the file. See the doc comment — and note that the test for
     // this asserts on the message, because "it errored" is true of both.

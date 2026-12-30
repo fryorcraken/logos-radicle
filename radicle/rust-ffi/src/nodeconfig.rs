@@ -6,7 +6,7 @@
 //!
 //! The obvious implementation is `Config::load` → change one field →
 //! `Config::write`, and it **silently deletes data**. `node::Config.extra` is
-//! `#[serde(flatten, skip_serializing)]` (`radicle-0.25.1/src/node/config.rs:658`):
+//! `#[serde(flatten, skip_serializing)]` (`radicle-0.26.0/src/node/config.rs:660`):
 //! every key this build does not understand is collected on deserialize and
 //! never written back. Several known fields carry `skip_serializing_if` too, so
 //! a value that happens to equal its default disappears as well. A user on a
@@ -302,7 +302,7 @@ fn reject_unknown_fields(changes: &Map<String, Value>) -> Result<(), String> {
 /// The alias, validated by the crate's own rule.
 ///
 /// `Alias::from_str` is non-empty, no whitespace or control character, and at
-/// most 32 **bytes** (`radicle-0.25.1/src/node.rs:416-431`). Its `AliasError`
+/// most 32 **bytes** (`radicle-0.26.0/src/node.rs:425-440`). Its `AliasError`
 /// is passed through rather than paraphrased: re-stating the rule here is how a
 /// module and a crate come to disagree about what is valid, and the byte limit
 /// is the half most likely to be paraphrased wrongly as a character limit.
@@ -318,7 +318,7 @@ fn parse_alias(v: &Value) -> Result<String, String> {
 /// Listen addresses, which are `std::net::SocketAddr` and therefore stricter
 /// than the other two address fields: an IP and a port, no DNS name.
 ///
-/// That is the crate's own type for the field (`node/config.rs:603`), not a
+/// That is the crate's own type for the field (`node/config.rs:605`), not a
 /// choice made here — a hostname accepted at this layer would fail to parse at
 /// the node's next start.
 fn parse_listen(v: &Value) -> Result<Vec<String>, String> {
