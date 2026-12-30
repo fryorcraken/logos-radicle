@@ -1,5 +1,6 @@
 #include <logos_test.h>
 
+#include "embedded_node.h"
 #include "node_config.h"
 #include "radicle_impl.h"
 #include "seed_client.h"
@@ -14,6 +15,8 @@
 #include <string>
 #include <sys/stat.h>
 #include <system_error>
+#include <type_traits>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -1699,6 +1702,38 @@ LOGOS_TEST(the_embedded_identity_methods_refuse_when_no_home_can_be_resolved)
     LOGOS_ASSERT_TRUE(::stat((home.dir + "/keys").c_str(), &st) != 0);
 }
 
+LOGOS_TEST(createEmbeddedIdentity_takes_an_alias_and_a_passphrase_and_nothing_else)
+{
+    // "No caller can choose the entropy source", the module half. The Rust
+    // entry point and the header it is declared in are pinned from the Rust
+    // side (tests/profile_init.rs); this is the C++ method the scenario names.
+    //
+    // The assertion is on the member's own type, which is what a caller's
+    // arguments are checked against. "Every call site passes two arguments" is
+    // not a pin: a third parameter with a default value compiles at all of
+    // them, and so would an overload (a third overload makes the address
+    // below ambiguous, so it fails to compile too). A failure here is a build
+    // failure, not a red test: it is a signature, and the compiler is what
+    // reads one.
+    using TwoStrings = std::string (RadicleImpl::*)(const std::string&, const std::string&);
+    static_assert(std::is_same_v<decltype(&RadicleImpl::createEmbeddedIdentity), TwoStrings>,
+                  "createEmbeddedIdentity must take an alias and a passphrase and nothing "
+                  "else: an extra parameter could name or supply an entropy source");
+
+    // And called through that exact type, so the pin is used rather than only
+    // declared. With no home resolvable the call is refused, and refused is the
+    // outcome asserted: it is the one a signature check can observe without
+    // creating an identity anywhere.
+    ScopedRadHome home("embedded-signature");
+    ScopedUnsetEnv noXdg("XDG_DATA_HOME");
+    ScopedUnsetEnv noHome("HOME");
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                SettingsStore{scratchSettingsPath("embedded-signature")});
+
+    const TwoStrings create = &RadicleImpl::createEmbeddedIdentity;
+    LOGOS_ASSERT_TRUE(parse((impl.*create)("tester", "")).contains("error"));
+}
+
 LOGOS_TEST(embedded_with_no_identity_yet_does_not_tell_the_user_to_run_rad_auth)
 {
     // A user chooses Embedded precisely because they do not have `rad`. Telling
@@ -1756,6 +1791,80 @@ LOGOS_TEST(the_rad_auth_advice_survives_for_a_local_home_with_no_profile)
 
     LOGOS_ASSERT_FALSE(caps["localAvailable"].get<bool>());
     LOGOS_ASSERT_CONTAINS(caps["writeUnavailableReason"].get<std::string>(),
+                          std::string("rad auth"));
+}
+
+// ---------------------------------------------------------------------------
+// Embedded with an identity: what the write probe says through the module.
+// ---------------------------------------------------------------------------
+
+LOGOS_TEST(embedded_can_write_with_a_plaintext_key_and_not_with_an_encrypted_one)
+{
+    // Two homes, so an answer hardcoded either way fails one leg.
+    ScopedUnsetEnv noPassphrase("RAD_PASSPHRASE");
+    ScopedUnsetEnv noAgent("SSH_AUTH_SOCK");
+
+    {
+        ScopedXdgDataHome xdg("embedded-can-write-plain");
+        auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                    SettingsStore{scratchSettingsPath("emb-can-write-plain")});
+        impl.setSetting("mode", "embedded");
+        LOGOS_ASSERT_TRUE(
+            parse(impl.createEmbeddedIdentity("tester", ""))["created"].get<bool>());
+
+        const auto caps = parse(impl.getCapabilities());
+        LOGOS_ASSERT_TRUE(caps["canWriteLocal"].get<bool>());
+        LOGOS_ASSERT_EQ(caps["writeUnavailableReason"].get<std::string>(), std::string(""));
+
+        const std::string nodeId = caps["nodeId"].get<std::string>();
+        LOGOS_ASSERT_FALSE(nodeId.empty());
+        LOGOS_ASSERT_EQ(parse(impl.getEmbeddedIdentity())["nodeId"].get<std::string>(), nodeId);
+    }
+    {
+        ScopedXdgDataHome xdg("embedded-can-write-sealed");
+        auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                    SettingsStore{scratchSettingsPath("emb-can-write-sealed")});
+        impl.setSetting("mode", "embedded");
+        LOGOS_ASSERT_TRUE(
+            parse(impl.createEmbeddedIdentity("tester", "correct horse battery"))["created"]
+                .get<bool>());
+
+        const auto caps = parse(impl.getCapabilities());
+        LOGOS_ASSERT_TRUE(caps["localAvailable"].get<bool>());
+        LOGOS_ASSERT_FALSE(caps["canWriteLocal"].get<bool>());
+        LOGOS_ASSERT_FALSE(caps["writeUnavailableReason"].get<std::string>().empty());
+    }
+}
+
+LOGOS_TEST(the_rad_auth_advice_for_a_locked_key_is_given_in_local_and_not_in_embedded)
+{
+    // One home and one encrypted key, read in both modes, so the mode is the
+    // only thing that can move the wording. A message that ignored the mode
+    // fails one of the two legs.
+    ScopedUnsetEnv noPassphrase("RAD_PASSPHRASE");
+    ScopedUnsetEnv noAgent("SSH_AUTH_SOCK");
+    ScopedXdgDataHome xdg("locked-key-advice");
+
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                SettingsStore{scratchSettingsPath("locked-key-advice")});
+    impl.setSetting("mode", "embedded");
+    LOGOS_ASSERT_TRUE(
+        parse(impl.createEmbeddedIdentity("tester", "correct horse battery"))["created"]
+            .get<bool>());
+
+    const auto embedded = parse(impl.getCapabilities());
+    LOGOS_ASSERT_TRUE(embedded["localAvailable"].get<bool>());
+    LOGOS_ASSERT_FALSE(embedded["canWriteLocal"].get<bool>());
+    const std::string embeddedReason = embedded["writeUnavailableReason"].get<std::string>();
+    LOGOS_ASSERT_TRUE(embeddedReason.find("rad auth") == std::string::npos);
+    LOGOS_ASSERT_CONTAINS(embeddedReason, std::string("passphrase"));
+
+    impl.setSetting("radHome", embedded["radHome"].get<std::string>());
+    impl.setSetting("mode", "local");
+    const auto local = parse(impl.getCapabilities());
+    LOGOS_ASSERT_EQ(local["radHome"].get<std::string>(), embedded["radHome"].get<std::string>());
+    LOGOS_ASSERT_FALSE(local["canWriteLocal"].get<bool>());
+    LOGOS_ASSERT_CONTAINS(local["writeUnavailableReason"].get<std::string>(),
                           std::string("rad auth"));
 }
 
@@ -2534,6 +2643,53 @@ LOGOS_TEST(a_too_long_socket_is_reported_before_a_start_is_attempted)
     // it win here would replace the one message that names the cap with one that
     // does not — the exact substitution this ordering exists to prevent.
     LOGOS_ASSERT_TRUE(error.find("no signing key") == std::string::npos);
+}
+
+LOGOS_TEST(unloading_the_module_stops_the_node_and_frees_its_socket)
+{
+    // The host runs `aboutToUnload` and then ends the module's process. A node
+    // still running at that point dies without unlinking its control socket.
+    ScopedXdgDataHome xdg("node-unload");
+
+    // Short and unique: the default lands under the scratch data dir, which can
+    // exceed the socket length cap, and a parallel run must not share it.
+    const std::string socket = "/tmp/rad-unload-" + std::to_string(::getpid()) + ".sock";
+    std::filesystem::remove(socket);
+
+    struct StopOnExit {
+        ~StopOnExit() { radicle::EmbeddedNode::stop(); }
+    } stopOnExit;
+
+    const auto path = scratchSettingsPath("node-unload");
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{}, SettingsStore{path});
+    impl.setSetting("radSocket", socket);
+    impl.setSetting("mode", "embedded");
+    LOGOS_ASSERT_TRUE(parse(impl.createEmbeddedIdentity("tester", ""))["created"].get<bool>());
+
+    LOGOS_ASSERT_FALSE(parse(impl.startNode("")).contains("error"));
+    LOGOS_ASSERT_TRUE(parse(impl.getNodeStatus())["serving"].get<bool>());
+    LOGOS_ASSERT_TRUE(std::filesystem::exists(socket));
+
+    // Synchronous, because by the time it returns there is nothing left to wait
+    // for: the host then goes straight on to end the process.
+    LOGOS_ASSERT_TRUE(impl._logosCoreAboutToUnload_() == LogosShutdown::Synchronous);
+
+    const auto status = parse(impl.getNodeStatus());
+    LOGOS_ASSERT_FALSE(status["running"].get<bool>());
+    LOGOS_ASSERT_FALSE(status["serving"].get<bool>());
+    LOGOS_ASSERT_FALSE(std::filesystem::exists(socket));
+
+    auto next = makeRadicleImpl(SeedClient{}, LocalStore{}, SettingsStore{path});
+    next.setSetting("mode", "embedded");
+    LOGOS_ASSERT_FALSE(parse(next.startNode("")).contains("error"));
+}
+
+LOGOS_TEST(unloading_the_module_with_no_node_running_is_quiet)
+{
+    auto impl = makeRadicleImpl(SeedClient{}, LocalStore{},
+                                SettingsStore{scratchSettingsPath("node-unload-idle")});
+    LOGOS_ASSERT_TRUE(impl._logosCoreAboutToUnload_() == LogosShutdown::Synchronous);
+    LOGOS_ASSERT_FALSE(parse(impl.getNodeStatus())["running"].get<bool>());
 }
 
 // ===========================================================================

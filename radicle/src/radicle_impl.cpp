@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <iostream>
 #include <utility>
 
 namespace {
@@ -177,6 +178,11 @@ radicle::LocalStore storeForSettings(const radicle::SettingsStore& settings)
             + paths.home
             + " and has not created an identity in it. This is a separate "
               "identity from any Radicle node you already run.";
+        paths.lockedKeyReason =
+            "your embedded identity's key is protected by a passphrase, and "
+            "Basecamp cannot unlock it for posting yet. Browsing still works. If "
+            "you run a Radicle node of your own, switch to Local to post as "
+            "that identity.";
         return radicle::LocalStore{std::move(paths)};
     }
 
@@ -202,7 +208,7 @@ RadicleImpl::RadicleImpl()
     , m_localReader(m_local.home())
     // The writer takes the store's SOCKET as well as its home: the announce
     // step needs it, and the store is the one place that resolves it.
-    , m_localWriter(m_local.home(), m_local.socket())
+    , m_localWriter(m_local.home(), m_local.socket(), m_local.lockedKeyReason())
     // The node's own config and policy stores are files under the home, reached
     // without the control socket — so this takes the home alone. See
     // `node_config.h`.
@@ -231,7 +237,8 @@ void RadicleImpl::rebuildFromSettings()
     // `radicle_impl.h`.
     m_local = storeForSettings(m_settings);
     m_localReader = radicle::LocalReader(m_local.home());
-    m_localWriter = radicle::LocalWriter(m_local.home(), m_local.socket());
+    m_localWriter = radicle::LocalWriter(m_local.home(), m_local.socket(),
+                                         m_local.lockedKeyReason());
     m_nodeConfig = radicle::NodeConfig(m_local.home());
 }
 
@@ -261,7 +268,8 @@ void RadicleImpl::setDependenciesForTest(radicle::SeedClient seed, radicle::Loca
     // two differ in exactly which store wins, and collapsing them would make an
     // injected store silently ignored.
     m_localReader = radicle::LocalReader(m_local.home());
-    m_localWriter = radicle::LocalWriter(m_local.home(), m_local.socket());
+    m_localWriter = radicle::LocalWriter(m_local.home(), m_local.socket(),
+                                         m_local.lockedKeyReason());
     m_nodeConfig = radicle::NodeConfig(m_local.home());
 
     // And adoption runs again over the injected settings and seed client, so
@@ -748,6 +756,18 @@ std::string RadicleImpl::stopNode()
         localAvailabilityChanged(getCapabilities());
 
     return reply;
+}
+
+LogosShutdown RadicleImpl::aboutToUnload()
+{
+    // Not `stopNode()`: nobody is left to hear `localAvailabilityChanged`.
+    // `stop()` waits at most the Rust side's STOP_TIMEOUT, inside the host's
+    // limit, so there is nothing left to report as Asynchronous.
+    const auto reply = nlohmann::json::parse(radicle::EmbeddedNode::stop(), nullptr, false);
+    if (radicle::isError(reply))
+        std::cerr << "radicle: stopping the node on unload: "
+                  << reply.value("error", std::string()) << std::endl;
+    return LogosShutdown::Synchronous;
 }
 
 std::string RadicleImpl::getNodeStatus()

@@ -108,6 +108,9 @@ Item {
         startPending:   !!app && app.embeddedStartPending === true
         startError:     app ? (app.embeddedStartError || "") : ""
         startSucceeded: !!app && app.embeddedStartSucceeded === true
+        stopPending:    !!app && app.embeddedStopPending === true
+        stopError:      app ? (app.embeddedStopError || "") : ""
+        heldStopped:    !!app && app.embeddedHeldStopped === true
         // Which requests the host actually routes. Absent means false, which is
         // the inert direction: a named but disabled action, never an enabled
         // one reaching nobody.
@@ -152,10 +155,21 @@ Item {
     /// guard this repo keeps paying for, and it is the shape that let the
     /// automatic path ignore the flag while the manual path honoured it.
     function autoStartIfWanted() {
-        if (embedded.wantsAutoStart && app) app.startEmbeddedNode("");
+        if (autoStartWanted) app.startEmbeddedNode("");
     }
 
-    /// Start the node with whatever was typed into the passphrase field.
+    /// `embedded.wantsAutoStart`, while Embedded is the mode in force.
+    ///
+    /// The mode is a term because the node's status is read in every mode, for
+    /// Settings › Node: a node that stops while the user is in Local would
+    /// otherwise be started against a mode that refuses it. Part of the derived
+    /// value rather than a check in the function above, so that returning to
+    /// Embedded is a change the handler sees.
+    readonly property bool autoStartWanted:
+        !!app && app.mode === "embedded" && embedded.wantsAutoStart
+
+    /// Start or restart the node, whichever the state offers, with whatever was
+    /// typed into the passphrase field.
     ///
     /// **The field is cleared as the call is issued, not when it is answered.**
     /// The call already holds the value it needs, so clearing here makes the
@@ -170,15 +184,25 @@ Item {
     /// typed. Keeping the refused value would offer a user a filled field whose
     /// contents are known wrong.
     function submitEmbeddedPassphrase() {
-        if (!app || !embedded.actionEnabled) return;
+        if (!app || !embeddedActionReady) return;
+        var restarting = embedded.actionKind === "restart";
         var typed = passphraseField.text;
         passphraseField.text = "";
-        app.startEmbeddedNode(typed);
+        if (restarting) app.restartEmbeddedNode(typed);
+        else app.startEmbeddedNode(typed);
     }
 
+    /// Whether the offered action may be taken with what has been typed. A
+    /// restart with a passphrase missing would stop the node and then fail to
+    /// start it, so it waits for one; see `NodeControl.canRestart`.
+    readonly property bool embeddedActionReady:
+        embedded.actionEnabled
+        && (embedded.actionKind !== "restart" || !embedded.encrypted
+            || passphraseField.text !== "")
+
     readonly property Connections embeddedAutoStart: Connections {
-        target: page.embedded
-        function onWantsAutoStartChanged() { page.autoStartIfWanted(); }
+        target: page
+        function onAutoStartWantedChanged() { page.autoStartIfWanted(); }
     }
 
     Component.onCompleted: autoStartIfWanted()
@@ -279,6 +303,13 @@ Item {
         hasMore = false;
         loading = false;
         fetch();
+    }
+
+    /// Replace the row for this repository with a newer copy of it.
+    function updateRepo(repo) {
+        for (var i = 0; i < repos.count; i++)
+            if (repos.get(i).repo.rid === repo.rid)
+                repos.set(i, { repo: repo });
     }
 
     function fetch() {
@@ -631,9 +662,7 @@ Item {
         // guided setup would make the user walk steps whose work is already done
         // to reach the only one that is not.
         //
-        // Shown for an encrypted key in `stopped` and in `startFailed`, which
-        // `wantsPassphrase` decides: a mistyped passphrase is the likeliest
-        // refusal, and the field has to survive one so it can be corrected.
+        // `wantsPassphrase` decides when it is shown.
         TextField {
             id: passphraseField
             objectName: "embeddedPassphrase"
@@ -686,11 +715,11 @@ Item {
             objectName: "embeddedStateAction"
             anchors.horizontalCenter: parent.horizontalCenter
             visible: page.embedded.actionKind !== ""
-            enabled: page.embedded.actionEnabled
+            enabled: page.embeddedActionReady
             text: page.embedded.actionLabel
-            // Requests the act; performs none of it — EXCEPT a start, which
-            // this capability now hosts and which carries the passphrase typed
-            // above. The field is on this surface, so the value cannot be
+            // Requests the act; performs none of it — EXCEPT a start or a
+            // restart, which carry the passphrase typed above. The field is on
+            // this surface, so the value cannot be
             // handed to the host through a signal without the host holding a
             // plaintext secret it has no other use for.
             //
@@ -698,15 +727,15 @@ Item {
             // acted because it was displayed would act without being asked, so
             // nothing here creates an identity or writes the mode.
             //
-            // Guarded on `actionEnabled` as well as by `enabled`, so an act
+            // Guarded on `embeddedActionReady` as well as by `enabled`, so an act
             // whose request reaches nobody cannot be requested by a test or a
             // caller invoking `clicked()` directly. `enabled:false` stops a
             // pointer, not a programmatic emit, and "an action that is not
             // enabled emits no request" is the requirement rather than a
             // property of the mouse.
             onClicked: {
-                if (!page.embedded.actionEnabled) return;
-                if (page.embedded.actionKind === "start") {
+                if (!page.embeddedActionReady) return;
+                if (page.embedded.actionKind !== "setup") {
                     page.submitEmbeddedPassphrase();
                     return;
                 }

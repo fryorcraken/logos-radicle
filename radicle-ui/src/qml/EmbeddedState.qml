@@ -129,6 +129,16 @@ QtObject {
     /// question: no start attempted also leaves it empty.
     property bool startSucceeded: false
 
+    /// True between issuing a `stopNode` and its reply landing.
+    property bool stopPending: false
+
+    /// The last `stopNode` refusal, verbatim, or "". Never set together with
+    /// `startError`: issuing either act drops both.
+    property string stopError: ""
+
+    /// Whether the user stopped the node and nothing has started it since.
+    property bool heldStopped: false
+
     // ---- which requests reach somebody ------------------------------------
     //
     // An action whose request reaches nobody must not be enabled: a control that
@@ -151,21 +161,11 @@ QtObject {
 
     /// Whether the request to start the node reaches a host.
     ///
-    /// **Separate from `restartHosted`, and they were once one flag.** The two
-    /// shared it while both were unhosted for one shared reason: neither could
-    /// ask for a passphrase, because nothing reported whether one was needed.
-    /// That reason is gone for start — `encrypted` answers it, and this surface
-    /// asks — and survives for restart, so one flag would now make hosting a
-    /// start silently enable a restart that reaches nobody. That is the dead
-    /// end this capability exists to remove, re-created one state along.
+    /// **Separate from `restartHosted`**: hosting one act says nothing about the
+    /// other, and one flag for both would enable whichever reaches nobody.
     property bool startHosted: false
 
     /// Whether the request to RESTART the node reaches a host.
-    ///
-    /// False, and structurally rather than as unfinished wiring: a restart is a
-    /// stop followed by a start, whose two refusals are different sentences a
-    /// user should see separately, and nothing sequences the pair. It belongs
-    /// to the durable configuration panel.
     property bool restartHosted: false
 
     // ---- the derivation ---------------------------------------------------
@@ -274,8 +274,12 @@ QtObject {
     /// (`tst_embedded_state.qml`) and
     /// `test_an_unhosted_start_is_not_issued_by_the_module_either`
     /// (`tst_embedded_panel.qml`) red.
+    ///
+    /// **`heldStopped` is a term because a stop would otherwise undo itself**:
+    /// a node the user stopped is a stopped node with an unencrypted key, which
+    /// is exactly what this starts.
     readonly property bool wantsAutoStart:
-        current === "stopped" && !encrypted && startHosted
+        current === "stopped" && !encrypted && startHosted && !heldStopped
 
     /// Whether the surface should offer a field to type a passphrase into.
     ///
@@ -288,9 +292,11 @@ QtObject {
     ///
     /// `startFailed` is included on purpose as well as `stopped`: a mistyped
     /// passphrase is the likeliest refusal, and the field has to survive it so
-    /// the user can correct what was refused.
+    /// the user can correct what was refused. `notServing` is included where a
+    /// restart is hosted, because the start it ends with needs one too.
     readonly property bool wantsPassphrase:
-        encrypted && (current === "stopped" || current === "startFailed")
+        encrypted && (current === "stopped" || current === "startFailed"
+                      || (current === "notServing" && restartHosted))
 
     /// Whether a node NOBODY here started is answering on the resolved socket.
     ///
@@ -319,6 +325,13 @@ QtObject {
     /// The sentence for the state in force. Verbatim backend text where the
     /// backend has one, this view's words only where it does not.
     readonly property string sentence: {
+        // The two that are about a stop rather than about a state. They wait
+        // behind an obstacle that is more fundamental than either.
+        if (homeResolved && identityExists) {
+            if (stopPending) return "Stopping the node…";
+            if (stopError !== "")
+                return "The node did not stop cleanly: " + stopError;
+        }
         switch (current) {
         case "blocked":
             // The `pathsProblem` sentence verbatim — it names the path and the
@@ -333,6 +346,9 @@ QtObject {
                  + "its own identity — a new one this module creates, separate "
                  + "from any Radicle node you already run.";
         case "stopped":
+            if (heldStopped)
+                return "You stopped the embedded node. It stays stopped until "
+                     + "you start it.";
             // Two stopped nodes, told apart by the key rather than by anything
             // the node reports. The unencrypted one is about to be started by
             // this surface, so it is passed through rather than waited in — a
@@ -389,8 +405,10 @@ QtObject {
         // A stopped node with an UNENCRYPTED key offers nothing: this surface
         // starts it without being asked, and a control beside a start already
         // issued would duplicate it. It is the one state whose next act is the
-        // module's rather than the user's.
-        case "stopped":       return encrypted ? "Start the node" : "";
+        // module's rather than the user's. A node the user stopped is not
+        // started that way, so it offers the start like an encrypted one.
+        case "stopped":       return encrypted || heldStopped
+                                     ? "Start the node" : "";
         case "noIdentity":    return "Set up the embedded node";
         case "starting":      return "";
         case "startFailed":   return "Try again";
@@ -408,7 +426,7 @@ QtObject {
         // Paired with `actionLabel` above: no label, no kind. Keeping the two
         // keyed on the same condition is what stops a state naming an act with
         // no words or offering words with no act.
-        case "stopped":       return encrypted ? "start" : "";
+        case "stopped":       return encrypted || heldStopped ? "start" : "";
         case "startFailed":   return "start";
         case "notServing":    return "restart";
         default:              return "";
@@ -452,7 +470,8 @@ QtObject {
     /// mutation — removing the term reddened nothing. Stating the redundancy is
     /// worth more than the term was: a reader who adds a fifth `actionKind`
     /// needs to know the guard lives in `actionHosted`'s `default:`, not here.
-    readonly property bool actionEnabled: actionHosted && !startPending
+    readonly property bool actionEnabled:
+        actionHosted && !startPending && !stopPending
 
     /// Why the named action cannot be taken, or "" when it can.
     ///
@@ -460,18 +479,10 @@ QtObject {
     /// control that is greyed with nothing beside it gives the user no other
     /// thing to try, and reads as broken.
     ///
-    /// **It names the act that is unavailable**, which in this version is only
-    /// ever the restart: start is hosted now, so a note saying "starting is not
-    /// available" would describe the one act that is. The note is derived from
-    /// `actionLabel` rather than written per state, so a future unhosted act
-    /// gets the right noun without anyone remembering to add one.
-    ///
-    /// The wording is careful about which of three claims it makes. It says the
-    /// act is **not yet available from here** — not that it *failed* (nothing
-    /// was attempted) and not that the node **cannot** be restarted (it can,
-    /// from a command line, and will be from the configuration panel once that
-    /// exists). Naming the surface it will live on is what turns a dead end into
-    /// a wait.
+    /// The note is derived from `actionLabel` rather than written per state, so
+    /// an unhosted act gets the right noun without anyone remembering to add
+    /// one. It says the act is **not yet available from here**: not that it
+    /// *failed*, because nothing was attempted, and not that it cannot be done.
     ///
     /// NO SPEC: the spec requires only that unavailability be stated
     /// (`embedded-state/spec.md`, "Only an action something can carry out is
@@ -495,10 +506,7 @@ QtObject {
     /// home does not resolve and no act is offered at all.
     /// `test_a_blocked_home_claims_no_unavailability` covers that.
     readonly property string actionUnavailableNote:
-        (actionKind !== "" && !actionHosted && !startPending)
-            ? actionLabel + " is not yet available from here. A restart is a "
-            + "stop and then a start, whose refusals are different sentences "
-            + "you should see separately, and nothing here sequences the pair. "
-            + "It belongs to the node's configuration panel."
+        (actionKind !== "" && !actionHosted && !startPending && !stopPending)
+            ? actionLabel + " is not yet available from here."
             : ""
 }

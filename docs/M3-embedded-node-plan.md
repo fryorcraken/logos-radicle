@@ -629,26 +629,25 @@ plumbed through `radicle_ui.rep` and forwarded in `radicle_ui_backend.cpp`, so
 step 4's wizard and config panel remain a QML-only change — the same discipline
 step 2 applied to the identity pair, and for the same reason.
 
-**One gap step 3 leaves open, named rather than papered over: nothing stops the
-node when the module goes away.** `stopNode()` is the only stop path, and it is
-a call a user makes. The module contract has no shutdown or unload hook, and a
-destructor on `RadicleImpl` is not obviously safe to add — this module is
-`"interface": "universal"`, so its dispatch table is derived by scanning the
-header's `public:` section, and a public member matching the class name is
-exactly the shape that once made the generator emit `lidlImpl().RadicleImpl()`
-(see `setDependenciesForTest`'s comment). A `~RadicleImpl()` may or may not trip
-the same scan; nobody has tried, and guessing in a commit that also links 111
-crates would be two unrelated risks in one diff.
+**Step 3 left one gap, closed since (issue #54): nothing stopped the node when
+the module went away.** `RadicleImpl::aboutToUnload()` now does, through the
+SDK's unload hook. What was learned closing it:
 
-What that means in practice is bounded rather than alarming: the node's threads
-live in Basecamp's process, so when Basecamp exits they go with it. The
-unhandled case is a module *unloaded* while the host keeps running, where the
-node would keep serving with nothing able to stop it. Phase 0 flagged the
-neighbouring half of this — that a Basecamp module being unloaded has no way to
-join a thread, so "stopped" needs a definition that does not rely on joining,
-which is why `stop()` is bounded by a timeout and abandons rather than blocks.
-Step 4 should decide whether the destructor is safe, since it is the step that
-owns the lifecycle UI.
+- **No node outlives an unload.** Each core module is its own `logos_host`
+  process, so an unload ends the node's threads too. What survived was the
+  control socket *file*: `Runtime::bind` reports any existing file as
+  `AlreadyRunning`, so the next start was refused.
+- **The hook, not a destructor.** `aboutToUnload` is a reserved name in the
+  generator, so it cannot become a dispatch entry the way a constructor once
+  did. `~RadicleImpl()` was not tried; nothing needs it.
+- **The hook alone is not enough, and no unit test can see that.** It runs on an
+  unload from Settings > Module Inspector. On quit, Basecamp 0.3.0 kills the
+  module first: `logos_host` arms `PR_SET_PDEATHSIG`, which fires when the
+  *thread* that spawned it exits, and that thread ends before the graceful stop.
+  Later logos-container-subprocess revisions spawn from a thread that lives as
+  long as the process (`SpawnRuntime`).
+- **So `start` clears a dead socket file** (`clear_dead_socket` in `node.rs`),
+  which also covers a crash. A socket that answers is still refused.
 
 Step 2 added the two module methods step 1 deliberately deferred —
 `getEmbeddedIdentity()` and `createEmbeddedIdentity(alias, passphrase)` — and

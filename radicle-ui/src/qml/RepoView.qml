@@ -27,6 +27,10 @@ Item {
 
     signal back()
 
+    /// A newer copy of `repo` has arrived. The host owns `repo`, so it is the
+    /// host that replaces it.
+    signal repoRefreshed(var repo)
+
     readonly property var meta: repo ? R.projectMeta(repo) : ({})
     readonly property string defaultBranch: repo ? (R.project(repo).defaultBranch || "") : ""
 
@@ -236,11 +240,30 @@ Item {
 
     // The page can receive a rid before it becomes visible, and `active` can
     // flip before the rid arrives. Load on whichever happens last.
-    onActiveChanged: maybeLoad()
+    onActiveChanged: {
+        maybeLoad();
+        // A search result arrives without its issue and patch counts.
+        if (active && repo && !meta.issues) refreshRepo();
+    }
     onTabChanged: maybeLoad()
 
     function maybeLoad() {
         if (active && rid !== "") loadTab(tab);
+    }
+
+    /// Ask for the repository again. Its counts came with the list it was
+    /// opened from, and nothing else renews them.
+    function refreshRepo() {
+        if (!app || rid === "") return;
+        var wantRid = rid;
+        var wantSource = app.source;
+        var wantMode = app.mode;
+        app.call("GetRepo", [rid], function (data) {
+            if (page.rid !== wantRid || app.source !== wantSource
+                || app.mode !== wantMode)
+                return;
+            page.repoRefreshed(data);
+        });
     }
 
     // Tabs fetch on first view rather than all at once, so opening a repo
@@ -604,6 +627,7 @@ Item {
                     // the failure mode this codebase keeps re-learning.
                     issues.reset();
                     issues.load();
+                    page.refreshRepo();
 
                     // Open what was just created, so the user lands on their
                     // issue rather than hunting for it in the list.

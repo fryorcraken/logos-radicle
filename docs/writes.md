@@ -32,6 +32,12 @@ typed — the one failure this surface must not have. It is also why
 whether or not the write landed, which is the branch-switch fake trap wearing
 different clothes.
 
+**What a locked key's refusal advises depends on the mode.** The default says
+`rad auth`, which is right for a home the user manages and wrong for the
+embedded one. `storeForSettings` supplies the Embedded sentence as
+`NodePaths::lockedKeyReason`, and it reaches `signer()` as a parameter. A new
+write entry point has to take it too.
+
 **A save that has not been announced says so.** Both composers carry a
 `queuedNotice` in `Theme.warn` — not `Theme.bad`, because nothing went wrong
 and there is nothing to retry. Checked as `announced === false`, not for
