@@ -32,6 +32,9 @@ use radicle::storage::ReadStorage as _;
 /// Which socket is *chosen* is `control_socket.rs`'s subject, not this file's.
 const NO_NODE: &str = "";
 
+/// No sentence of the caller's own for a locked key, so the default applies.
+const RAD_AUTH_ADVICE: &str = "";
+
 /// Create one issue and return its id.
 fn create_issue(f: &Fixture, rid: &str, title: &str, body: &str) -> String {
     let id = radicle::identity::RepoId::from_urn(rid).expect("valid rid");
@@ -83,6 +86,7 @@ fn a_comment_is_persisted_and_visible_to_a_fresh_read() {
     let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
         &home,
         NO_NODE,
+        RAD_AUTH_ADVICE,
         &rid,
         &issue,
         "a reply posted through the write path",
@@ -128,6 +132,7 @@ fn successive_comments_all_land_in_order() {
         let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
             &home,
             NO_NODE,
+            RAD_AUTH_ADVICE,
             &rid,
             &issue,
             &format!("comment {n}"),
@@ -157,7 +162,12 @@ fn an_empty_body_is_refused_and_writes_nothing() {
     // empty comment is.
     for body in ["", "   ", "\n\t "] {
         let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
-            &home, NO_NODE, &rid, &issue, body,
+            &home,
+            NO_NODE,
+            RAD_AUTH_ADVICE,
+            &rid,
+            &issue,
+            body,
         ));
         assert!(
             v["error"].as_str().is_some(),
@@ -184,7 +194,12 @@ fn commenting_on_an_absent_issue_errors() {
     // parse failure.
     let absent = "0000000000000000000000000000000000000000";
     let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
-        &home, NO_NODE, &rid, absent, "hello",
+        &home,
+        NO_NODE,
+        RAD_AUTH_ADVICE,
+        &rid,
+        absent,
+        "hello",
     ));
     assert!(
         v["error"].as_str().is_some(),
@@ -200,7 +215,12 @@ fn a_malformed_issue_id_errors_rather_than_panicking() {
 
     for id in ["", "not-an-oid", "zzzz", "../../etc/passwd"] {
         let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
-            &home, NO_NODE, &rid, id, "hello",
+            &home,
+            NO_NODE,
+            RAD_AUTH_ADVICE,
+            &rid,
+            id,
+            "hello",
         ));
         assert!(
             v["error"].as_str().is_some(),
@@ -218,7 +238,12 @@ fn a_bad_repository_errors_rather_than_writing_elsewhere() {
 
     for bad in ["", "not-a-rid", "rad:", "rad:zzzzzzzzzzzzzzzzzzzzzzzzzzzz"] {
         let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
-            &home, NO_NODE, bad, &issue, "hello",
+            &home,
+            NO_NODE,
+            RAD_AUTH_ADVICE,
+            bad,
+            &issue,
+            "hello",
         ));
         assert!(
             v["error"].as_str().is_some(),
@@ -238,6 +263,7 @@ fn a_write_with_no_profile_errors() {
     let v = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
         "",
         NO_NODE,
+        RAD_AUTH_ADVICE,
         "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5",
         "0000000000000000000000000000000000000000",
         "hello",
@@ -276,6 +302,7 @@ fn a_created_issue_is_visible_to_a_fresh_read() {
     let v = parse(&radicle_local_ffi::cobwrite::create_issue(
         &home,
         NO_NODE,
+        RAD_AUTH_ADVICE,
         &rid,
         "a brand new issue",
         "with a description that becomes the root comment",
@@ -330,6 +357,7 @@ fn a_created_issue_can_be_commented_on() {
     let created = parse(&radicle_local_ffi::cobwrite::create_issue(
         &home,
         NO_NODE,
+        RAD_AUTH_ADVICE,
         &rid,
         "an issue",
         "the description",
@@ -337,7 +365,12 @@ fn a_created_issue_can_be_commented_on() {
     let id = created["id"].as_str().expect("issue id");
 
     let commented = parse(&radicle_local_ffi::cobwrite::comment_on_issue(
-        &home, NO_NODE, &rid, id, "a reply",
+        &home,
+        NO_NODE,
+        RAD_AUTH_ADVICE,
+        &rid,
+        id,
+        "a reply",
     ));
     assert!(
         commented.get("error").is_none(),
@@ -358,6 +391,7 @@ fn several_issues_can_be_created_and_are_all_listed() {
         let v = parse(&radicle_local_ffi::cobwrite::create_issue(
             &home,
             NO_NODE,
+            RAD_AUTH_ADVICE,
             &rid,
             &format!("issue {n}"),
             &format!("body {n}"),
@@ -385,6 +419,7 @@ fn an_empty_title_is_refused_and_creates_nothing() {
         let v = parse(&radicle_local_ffi::cobwrite::create_issue(
             &home,
             NO_NODE,
+            RAD_AUTH_ADVICE,
             &rid,
             title,
             "a description",
@@ -415,6 +450,7 @@ fn a_multi_line_title_is_refused_with_an_actionable_message() {
         let v = parse(&radicle_local_ffi::cobwrite::create_issue(
             &home,
             NO_NODE,
+            RAD_AUTH_ADVICE,
             &rid,
             title,
             "a description",
@@ -439,7 +475,12 @@ fn an_empty_description_is_refused_and_creates_nothing() {
 
     for body in ["", "   ", "\n\t "] {
         let v = parse(&radicle_local_ffi::cobwrite::create_issue(
-            &home, NO_NODE, &rid, "a title", body,
+            &home,
+            NO_NODE,
+            RAD_AUTH_ADVICE,
+            &rid,
+            "a title",
+            body,
         ));
         assert!(
             v["error"].as_str().is_some(),
@@ -463,6 +504,7 @@ fn creating_in_a_bad_repository_errors() {
         let v = parse(&radicle_local_ffi::cobwrite::create_issue(
             &home,
             NO_NODE,
+            RAD_AUTH_ADVICE,
             bad,
             "a title",
             "a description",
@@ -484,6 +526,7 @@ fn creating_with_no_profile_errors() {
     let v = parse(&radicle_local_ffi::cobwrite::create_issue(
         "",
         NO_NODE,
+        RAD_AUTH_ADVICE,
         "rad:z3gqcJUoA1n9HaHKufZs5FCSGazv5",
         "a title",
         "a description",
@@ -500,7 +543,10 @@ fn creating_with_no_profile_errors() {
 #[test]
 fn can_write_is_true_for_a_profile_whose_key_is_plaintext() {
     let f = init_profile("can-write-plain");
-    let v = parse(&radicle_local_ffi::cobwrite::can_write(&f.home()));
+    let v = parse(&radicle_local_ffi::cobwrite::can_write(
+        &f.home(),
+        RAD_AUTH_ADVICE,
+    ));
 
     assert_eq!(
         v["canWrite"], true,
@@ -522,7 +568,7 @@ fn can_write_is_true_for_a_profile_whose_key_is_plaintext() {
 /// box with an explanation.
 #[test]
 fn can_write_reports_a_reason_rather_than_an_error_when_it_cannot() {
-    let v = parse(&radicle_local_ffi::cobwrite::can_write(""));
+    let v = parse(&radicle_local_ffi::cobwrite::can_write("", RAD_AUTH_ADVICE));
 
     assert_eq!(v["canWrite"], false, "an empty home cannot write: {v}");
     assert!(
@@ -543,6 +589,7 @@ fn can_write_is_false_for_a_directory_that_is_not_a_profile() {
     let dir = fixture::scratch_dir("can-write-empty");
     let v = parse(&radicle_local_ffi::cobwrite::can_write(
         &dir.display().to_string(),
+        RAD_AUTH_ADVICE,
     ));
 
     assert_eq!(v["canWrite"], false, "no keystore, no writes: {v}");
@@ -551,4 +598,59 @@ fn can_write_is_false_for_a_directory_that_is_not_a_profile() {
         "a reason must be given: {v}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// A locked key: whose advice the refusal gives
+// ---------------------------------------------------------------------------
+
+/// Every refusal for a key that cannot be unlocked says what the caller asked
+/// for: the probe and both writes, with the default and with a sentence of the
+/// caller's own. The writes are refused before anything reaches storage.
+#[test]
+fn a_locked_key_is_refused_in_the_callers_words_or_with_the_rad_auth_advice() {
+    use radicle::crypto::ssh::{keystore::Passphrase, Keystore};
+
+    let f = init_profile("write-locked-key");
+    let (rid, _) = init_repo(&f, "write-repo", "writes");
+    let issue = create_issue(&f, &rid, "an issue", "root");
+    let home = f.home();
+
+    let keys = f.profile.home().path().join("keys");
+    std::fs::remove_dir_all(&keys).expect("remove the plaintext key");
+    Keystore::new(&keys)
+        .init(
+            "tester",
+            Some(Passphrase::from("correct horse battery".to_string())),
+            radicle::crypto::Seed::new([9u8; 32]),
+        )
+        .expect("write an encrypted key");
+
+    let refusals = |reason: &str| {
+        use radicle_local_ffi::cobwrite::{can_write, comment_on_issue, create_issue};
+        let probe = parse(&can_write(&home, reason));
+        assert_eq!(probe["canWrite"], false, "{probe}");
+        [
+            probe["reason"].clone(),
+            parse(&comment_on_issue(
+                &home, NO_NODE, reason, &rid, &issue, "hi",
+            ))["error"]
+                .clone(),
+            parse(&create_issue(&home, NO_NODE, reason, &rid, "title", "body"))["error"].clone(),
+        ]
+        .map(|v| {
+            v.as_str()
+                .expect("a refusal carries a sentence")
+                .to_string()
+        })
+    };
+
+    for message in refusals(RAD_AUTH_ADVICE) {
+        assert!(message.contains("rad auth"), "got: {message}");
+    }
+    for message in refusals("the caller's own sentence") {
+        assert_eq!(message, "the caller's own sentence");
+    }
+
+    assert_eq!(thread_bodies(&home, &rid, &issue).len(), 1);
 }

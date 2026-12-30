@@ -161,7 +161,8 @@ control socket while remaining loaded, and MUST NOT report it as running or as
 stopped.
 
 The action offered MUST be one that stops and then starts the node, rather than
-a bare start.
+a bare start. With an encrypted key it MUST ask for the passphrase that
+start needs, and MUST NOT be enabled until one is typed.
 
 #### Scenario: A non-serving node is reported as neither running nor stopped
 
@@ -180,6 +181,15 @@ a bare start.
   `serving:false` with no start outstanding
 - **THEN** the rendered action MUST differ from the action rendered when the
   node reports `running:false` and `serving:false`
+
+#### Scenario: An encrypted restart carries the typed passphrase
+
+- **GIVEN** a repository list in `embedded` told `encrypted:true` and a node
+  reporting `running:true` and `serving:false`
+- **THEN** a passphrase field MUST be present
+- **AND** the action MUST NOT be enabled
+- **AND WHEN** `correct horse battery` is typed and the action is taken
+- **THEN** exactly one restart MUST have been requested, with that passphrase
 
 ### Requirement: Starting is distinguished from not serving by the outstanding call
 
@@ -276,12 +286,12 @@ nor rendering the state MUST create an identity, start a node or write the mode.
 
 ### Requirement: An unencrypted identity starts its node without being asked
 
-While the mode in force is `embedded`, the state is stopped and
-`getEmbeddedIdentity()` reports `encrypted:false`, the surface MUST issue
-`startNode` with an empty passphrase without the user acting. It MUST issue it
-once per arrival in the stopped state, not again while it is outstanding or
-after it is answered, until the state has left stopped and returned. It MUST NOT
-start the node unasked in any other state.
+While `embedded` is in force, the state is stopped, the user has not stopped the
+node, and `getEmbeddedIdentity()` reports `encrypted:false`, the surface MUST
+issue `startNode` with an empty passphrase without the user acting. It MUST
+issue it once per arrival in the stopped state, not again while it is
+outstanding or after it is answered, until the state has left stopped and
+returned. It MUST NOT start the node unasked in any other state or mode.
 
 #### Scenario: A stopped node with an unencrypted key starts by itself
 
@@ -318,6 +328,22 @@ start the node unasked in any other state.
 - **AND WHEN** the same list is instead told `exists:true` with
   `encrypted:false` and a node reporting `running:true` with `serving:false`
 - **THEN** no `startNode` call MUST have been issued
+
+#### Scenario: A node the user stopped is not started unasked
+
+- **GIVEN** a repository list in `embedded` told `exists:true` with
+  `encrypted:false` and a node the user has stopped
+- **THEN** no `startNode` call MUST have been issued
+- **AND** the named action MUST be the one that starts the node
+
+#### Scenario: A node that stops in another mode is not started there
+
+- **GIVEN** a running node with an unencrypted key, and the mode in force
+  changed to `local`
+- **WHEN** the node reports `running:false` and `serving:false`
+- **THEN** no `startNode` call MUST have been issued
+- **AND WHEN** the mode in force becomes `embedded` again
+- **THEN** exactly one `startNode` call MUST have been issued
 
 ### Requirement: An encrypted identity is asked for its passphrase, not sent to a flow
 
@@ -406,16 +432,15 @@ module started none MUST still be reported as such.
 
 The surface MUST render an action as enabled only when the request it emits
 reaches something able to carry it out; otherwise it MUST NOT be enabled, and
-the surface MUST say why. The setup and start requests reach a host; a restart
-request does not, so the not serving state MUST name its action while leaving it
-not enabled, and MUST state that restarting is not yet available from here, not
-that it failed or cannot be done. This MUST be keyed on whether the request is
-hosted.
+the surface MUST say that the act is not yet available from here, not that it
+failed or cannot be done. The setup, start and restart requests each reach a
+host. This MUST be keyed on whether the request is hosted.
 
 #### Scenario: An unhosted action is named but not enabled, and says so
 
 - **GIVEN** a repository list in `embedded` told `exists:true` with a node
-  reporting `running:true` and `serving:false` and no start outstanding
+  reporting `running:true` and `serving:false` and no start outstanding, and
+  told that the request to restart a node reaches nobody
 - **THEN** the named action MUST be the one that restarts the node
 - **AND** it MUST NOT be enabled
 - **AND** the rendered text MUST state that restarting the node is not yet
@@ -439,7 +464,8 @@ hosted.
 #### Scenario: An action that is not enabled emits no request
 
 - **GIVEN** a repository list in `embedded` told `exists:true` with a node
-  reporting `running:true` and `serving:false` and no start outstanding
+  reporting `running:true` and `serving:false` and no start outstanding, and
+  told that the request to restart a node reaches nobody
 - **WHEN** the rendered action is taken
 - **THEN** no request MUST have been emitted
 - **AND** no `stopNode` call MUST have been issued
@@ -489,11 +515,11 @@ Each state MUST be selected by its condition:
 
 ### Requirement: Each state names its own next action
 
-Each state MUST carry its own sentence, and one banner MUST NOT stand in for
-them. These MUST name their own action: no identity, opening the setup; stopped
-with an encrypted key, a passphrase and a start; start failed, a start; not
-serving, a restart. Blocked, starting, running and empty, and stopped with an
-unencrypted key MUST name none; the last MUST NOT render a control duplicating
+Each state MUST carry its own sentence and name its own action: no identity,
+opening the setup; stopped with an encrypted key, a passphrase and a start;
+stopped by the user, a start; start failed, a start; not serving, a restart.
+Blocked, starting, running and empty, and stopped with an unencrypted key the
+user did not stop MUST name none; the last MUST NOT render a control duplicating
 the start already issued. A state whose action nothing can carry out MUST still
 name it.
 

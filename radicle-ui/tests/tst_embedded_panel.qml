@@ -63,9 +63,13 @@ Item {
         property string embeddedStartError: ""
         property bool embeddedStartSucceeded: false
 
-        /// Which requests this host routes, exactly as `Main.qml` reports them:
-        /// the setup and a start are hosted, a RESTART is not. Held as
-        /// properties rather than baked into the panel, because the requirement
+        property bool embeddedStopPending: false
+        property string embeddedStopError: ""
+        property bool embeddedHeldStopped: false
+
+        /// Which requests this host routes. The restart is unhosted by default
+        /// here, unlike in `Main.qml`, so the tests of an unhosted act have one.
+        /// Held as properties rather than baked into the panel, because the requirement
         /// is that hosting an action enables it with nothing else changed — so a
         /// test moves one of these and reads the answer back.
         property bool embeddedSetupHosted: true
@@ -98,6 +102,11 @@ Item {
             startLog.push(passphrase);
         }
 
+        property var restartLog: []
+        function restartEmbeddedNode(passphrase) {
+            restartLog.push(passphrase);
+        }
+
         function call(method, args, onOk, onFail) {
             callLog.push(source + method);
             pending = { mode: mode, args: args, onOk: onOk, onFail: onFail };
@@ -124,7 +133,9 @@ Item {
             return true;
         }
 
-        function reset() { callLog = []; pending = null; startLog = []; }
+        function reset() {
+            callLog = []; pending = null; startLog = []; restartLog = [];
+        }
     }
 
     Ui.RepoList {
@@ -197,6 +208,9 @@ Item {
             app.embeddedStartPending = false;
             app.embeddedStartError = "";
             app.embeddedStartSucceeded = false;
+            app.embeddedStopPending = false;
+            app.embeddedStopError = "";
+            app.embeddedHeldStopped = false;
             app.embeddedSetupHosted = true;
             app.embeddedStartHosted = true;
             app.embeddedRestartHosted = false;
@@ -607,9 +621,9 @@ Item {
         /// nothing else changed. A panel hard-coding which states are enabled
         /// would answer identically for both halves.
         function test_hosting_an_action_enables_the_rendered_control() {
-            // The restart, for the reason the test above records: it is the act
-            // this version does not host, so it is the one whose enablement can
-            // be moved by moving a flag.
+            // The restart, because it is the act this fixture does not host.
+            // Unencrypted, so nothing but the flag withholds it.
+            app.embeddedEncrypted = false;
             app.embeddedRunning = true;
             list.reload();
             compare(list.embedded.actionKind, "restart", "precondition");
@@ -651,6 +665,102 @@ Item {
             verify(!action().enabled,
                    "while the restart is not — hosting one must not host the "
                    + "other");
+        }
+
+        // ---- stop and restart ----------------------------------------------
+
+        /// A node the user stopped is a stopped node with an unencrypted key,
+        /// which is exactly what this surface starts by itself.
+        function test_a_node_the_user_stopped_is_not_started_again() {
+            app.embeddedHeldStopped = true;
+            app.embeddedEncrypted = false;
+            list.reload();
+            compare(list.embedded.current, "stopped", "precondition");
+            compare(app.startLog, [], "nothing starts it unasked");
+
+            verify(action().visible && action().enabled,
+                   "so the user is offered the start");
+            action().clicked();
+            compare(app.startLog, [""], "and it starts when they take it");
+
+            // Control: without the hold, the same node is started unasked.
+            app.startLog = [];
+            app.embeddedHeldStopped = false;
+            compare(app.startLog, [""]);
+        }
+
+        /// Settings reads the node's status in every mode, so a node can be seen
+        /// to stop while another mode is in force.
+        function test_a_node_that_stops_outside_embedded_is_not_started() {
+            app.embeddedEncrypted = false;
+            app.embeddedRunning = true;
+            app.reset();
+
+            app.mode = "local";
+            app.embeddedRunning = false;
+            compare(app.startLog, [], "Local refuses a start, so none is issued");
+
+            app.mode = "embedded";
+            compare(app.startLog, [""], "and returning to Embedded starts it");
+        }
+
+        function test_a_restart_carries_the_typed_passphrase() {
+            app.embeddedRestartHosted = true;
+            app.embeddedRunning = true;
+            list.reload();
+            compare(list.embedded.actionKind, "restart", "precondition");
+
+            verify(passphrase().visible, "a restart ends in a start");
+            verify(!action().enabled,
+                   "with nothing typed it could only stop the node");
+            action().clicked();
+            compare(app.restartLog, []);
+
+            passphrase().text = "correct horse battery";
+            verify(action().enabled);
+            action().clicked();
+            compare(app.restartLog, ["correct horse battery"]);
+            compare(app.startLog, [], "a bare start would be refused");
+            compare(passphrase().text, "", "the secret goes with the call");
+        }
+
+        function test_an_unencrypted_restart_asks_for_nothing() {
+            app.embeddedRestartHosted = true;
+            app.embeddedEncrypted = false;
+            app.embeddedRunning = true;
+            list.reload();
+            verify(!passphrase().visible);
+            action().clicked();
+            compare(app.restartLog, [""]);
+        }
+
+        /// The same words from the backend are two different sentences.
+        function test_a_refused_stop_does_not_read_as_a_refused_start() {
+            app.embeddedStopError = "it said no";
+            list.reload();
+            var stopRefused = note().text;
+            verify(stopRefused.indexOf("it said no") !== -1, stopRefused);
+
+            app.embeddedStopError = "";
+            app.embeddedStartError = "it said no";
+            verify(note().text.indexOf("it said no") !== -1, note().text);
+            verify(note().text !== stopRefused);
+        }
+
+        function test_an_outstanding_stop_is_said_and_withholds_the_action() {
+            app.embeddedRestartHosted = true;
+            app.embeddedEncrypted = false;
+            app.embeddedRunning = true;
+            list.reload();
+            var before = note().text;
+            verify(action().enabled, "precondition");
+
+            app.embeddedStopPending = true;
+            verify(!action().enabled);
+            verify(note().text !== before && note().text.indexOf("Stopping") === 0,
+                   note().text);
+            verify(!root.findByName(list, "embeddedStateUnavailable").visible,
+                   "in progress is not unavailable");
         }
 
         /// The hosted setup action IS enabled and DOES emit, so the two tests
