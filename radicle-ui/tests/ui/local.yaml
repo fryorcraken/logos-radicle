@@ -631,6 +631,72 @@ steps:
         - "root.reposEmbeddedPanel === true"
     timeout: 30s
 
+  # ---- stopping and restarting the embedded node ---------------------------
+  #
+  # The one place a real node is stopped through the real controls. What the
+  # component tests cannot see is whether `Main.qml` handed Settings › Node the
+  # node it shows and the calls it makes.
+  #
+  # The identity is created by a call rather than through the setup, whose own
+  # steps are not what this is about. Unencrypted, so the node starts by itself:
+  # that is what makes "still stopped" below worth asserting.
+  - name: give the embedded home an unencrypted identity
+    eval: "root.callSettings('createEmbeddedIdentity', ['e2e', ''], function () { root.refreshEmbedded(); })"
+
+  - name: the node starts by itself
+    wait_for:
+      state: "root.nodeSituation === 'running'"
+    timeout: 60s
+
+  - name: open settings on the node section
+    click: { objectName: "settingsToggle" }
+
+  - name: stop the node
+    click: { objectName: "nodeStop" }
+
+  - name: the node is stopped
+    wait_for:
+      state: "root.nodeSituation === 'stopped'"
+    timeout: 30s
+
+  # The panel underneath starts an unencrypted node whenever it finds one
+  # stopped, so a stop that was not held would be running again by now.
+  - name: give an automatic start time to undo it
+    sleep: 3s
+
+  - name: and it stays stopped
+    expect:
+      state:
+        - "root.nodeSituation === 'stopped'"
+        - "root.reposEmbeddedState === 'stopped'"
+
+  - name: start it again
+    click: { objectName: "nodeStartOrRestart" }
+
+  - name: it runs
+    wait_for:
+      state: "root.nodeSituation === 'running'"
+    timeout: 60s
+
+  # A restart can finish between two polls, and "running" is as true before it as
+  # after. So the last start's success is taken away first: only another start
+  # brings it back, and one issued over a node still running is refused.
+  - name: forget the last start
+    eval: "root.nodeControl.startSucceeded = false"
+
+  - name: restart it
+    click: { objectName: "nodeStartOrRestart" }
+
+  - name: the node was stopped and started again
+    wait_for:
+      state:
+        - "root.nodeControl.startSucceeded === true"
+        - "root.nodeSituation === 'running'"
+    timeout: 60s
+
+  - name: leave settings
+    click: { objectName: "settingsBackButton" }
+
   # ---- back to the seed ---------------------------------------------------
   #
   # Switching back must reset cleanly: a repository id from local storage is
