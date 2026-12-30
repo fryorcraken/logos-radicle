@@ -19,13 +19,14 @@ node .claude/skills/verify-radicle/drive.mjs <command>
 ```
 
 Below, `drive` stands for `node .claude/skills/verify-radicle/drive.mjs`. Linux
-only. The driver needs Node 22, `git`, `tar` and `cargo`, and no npm package.
+only. The driver needs Node 22, `git` and `cargo`, and no npm package.
 
 ## Launch
 
-1. Build Basecamp once per machine and per `[repos.basecamp].pin`, to the
-   out-link `result-basecamp`. The command, and the two-process form for a
-   machine with 16 GB or less, are in step 1 of `docs/e2e.md`.
+1. Build Basecamp and `lgpm` once per machine and per pin in `scaffold.toml`
+   (`[repos.basecamp]`, `[repos.lgpm]`), to the out-links `result-basecamp` and
+   `result-lgpm`. The commands, and the two-process form for a machine with
+   16 GB or less, are in step 1 of `docs/e2e.md`.
 2. Build the modules after every source change:
 
    ```
@@ -50,10 +51,12 @@ only. The driver needs Node 22, `git`, `tar` and `cargo`, and no npm package.
    drive start --seeded
    ```
 
-   It returns when Radicle is open and `root.ready` is true. `--seeded` builds a
-   throwaway profile with a signable key, one repository, one issue and two
-   peers' branches. Without the flag, Local mode finds no profile, which is what
-   a first-run user has.
+   It installs the built modules with `lgpm`, by running
+   `radicle-ui/tests/stage-e2e-modules.sh`, because Basecamp 0.4 refuses modules
+   that are only unpacked. It returns when Radicle is open and `root.ready` is
+   true. `--seeded` builds a throwaway profile with a signable key, one
+   repository, one issue and two peers' branches. Without the flag, Local mode
+   finds no profile, which is what a first-run user has.
 
 Each run gets its own home, Basecamp user dir, Radicle profile and port. Add
 `--run NAME` to every command to drive two instances side by side. The driver
