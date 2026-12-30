@@ -29,5 +29,5 @@ Preconditions:
 
 - With the seed out of reach there is no repository to open, so none of this can run. Report it as not driven.
 - Local mode has no download button. Everything is already on disk.
-- A small repository finishes before the cancel click lands. Choose a larger one with `drive click repoRow --nth N`.
+- A small repository finishes before the cancel click lands. Use `drive click repoRow --text heartwood` to cancel, and `--text radicle-job` to finish.
 - `Update` needs the branch to move on the seed, which you cannot cause. `radicle-ui/tests/ui/sync.yaml` covers it by setting an old commit, which is not a user action.
