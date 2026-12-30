@@ -112,6 +112,8 @@ where the catalog expects one module per submodule:
 
 ## How to work in this repo, and what Bash costs
 
+- In a Claude cloud session, before any Nix command, run `ca-session-start` in this repository if it is installed (`command -v ca-session-start`), with a 10-minute timeout. Do it once per session.
+
 **Reach for `lgs` for anything build-, run- or install-shaped.** This is a
 scaffold-managed project; the next section is the verb table. Raw `nix build`
 has exactly **two** legitimate uses here — the core module's unit tests,
