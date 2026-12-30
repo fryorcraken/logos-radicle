@@ -26,7 +26,7 @@ NOTES
 
 # A draft creates no tag, so a first run that fails is not taken for published.
 if ! gh release view "$TAG" > /dev/null 2>&1; then
-  gh release create "$TAG" --draft --prerelease --target "$GITHUB_SHA" \
+  gh release create "$TAG" --draft --prerelease \
     --title Nightly --notes "The first nightly is uploading."
 fi
 
