@@ -389,6 +389,13 @@ jobs:
       # from this repo.
       - uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
         with:
+          # Determinate Nix 3.25.0 adds a tenth column to the store database's
+          # ValidPaths table, and cache-nix-action's merge assumes nine, so
+          # every restore of a cache saved by it fails with "table ValidPaths
+          # has 9 columns but 10 values were supplied". Unpin once
+          # nix-community/cache-nix-action#372 is fixed. The Nix store cache
+          # below names this version in its key, so change both together.
+          source-tag: v3.24.5
           extra-conf: |
             experimental-features = nix-command flakes
 
@@ -440,8 +447,8 @@ jobs:
       - name: Cache the Nix store
         uses: nix-community/cache-nix-action@v7
         with:
-          primary-key: nix-build-${{ matrix.variant }}-${{ hashFiles('radicle/flake.nix', 'radicle-ui/flake.nix', 'radicle/flake.lock', 'radicle-ui/flake.lock', 'radicle/rust-ffi/Cargo.lock') }}
-          restore-prefixes-first-match: nix-build-${{ matrix.variant }}-
+          primary-key: nix-build-v3.24.5-${{ matrix.variant }}-${{ hashFiles('radicle/flake.nix', 'radicle-ui/flake.nix', 'radicle/flake.lock', 'radicle-ui/flake.lock', 'radicle/rust-ffi/Cargo.lock') }}
+          restore-prefixes-first-match: nix-build-v3.24.5-${{ matrix.variant }}-
           # Both suffixes are needed: the action's size knobs are per-OS, and
           # naming only the linux one would leave the macOS store ungoverned
           # and growing until it blew the 10 GB repo cache quota — evicting
@@ -449,7 +456,7 @@ jobs:
           gc-max-store-size-linux: 8G
           gc-max-store-size-macos: 8G
           purge: true
-          purge-prefixes: nix-build-${{ matrix.variant }}-
+          purge-prefixes: nix-build-v3.24.5-${{ matrix.variant }}-
           purge-created: 604800
 
       # `lgs` builds the modules below. There is no flake and no release
