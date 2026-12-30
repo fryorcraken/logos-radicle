@@ -79,6 +79,26 @@ Install **Radicle Module** first: the view declares a dependency on it and is
 silently skipped if it is missing. The names are easy to get backwards — the
 one with the extra word is the invisible half.
 
+### Nightly builds
+
+To try what is on `main` before it is released, add this module repository as
+well:
+
+```
+https://raw.githubusercontent.com/fryorcraken/logos-radicle/main/nightly/logos-repo.json
+```
+
+It holds the same two modules, rebuilt each night that `main` has changed, with
+versions like `0.2.4-nightly.20261230.7`. A nightly counts as newer than the
+last release, so Basecamp offers it as an upgrade, and offers the next nightly
+the same way. Upgrade **Radicle Module** first, then **Radicle**. To go back to
+releases, remove this repository and install the released version of both.
+
+You need the Basecamp from step 1. One built from source with `lgs` does not
+load these packages. The same files are on the
+[`nightly` release](https://github.com/fryorcraken/logos-radicle/releases/tag/nightly)
+if you would rather install from a file.
+
 ### Optional: browse your own node, and write
 
 Nothing above requires Radicle itself. To use the **Local** source — and,

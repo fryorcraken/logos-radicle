@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "radicle-nightly",
+  "displayName": "Radicle nightly",
+  "description": "Unreleased builds of the Radicle modules, from the main branch.",
+  "homepage": "https://github.com/fryorcraken/logos-radicle",
+  "indexUrl": "https://github.com/fryorcraken/logos-radicle/releases/download/nightly/index.json",
+  "trustedSigners": []
+}
