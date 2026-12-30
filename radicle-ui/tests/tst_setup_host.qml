@@ -114,17 +114,18 @@ Item {
     property bool embeddedStartSucceeded: false
 
     /// The host's own answer to "which requests do I route", exactly as
-    /// `Main.qml` reports it: the setup and a start are hosted, a restart is
-    /// not.
+    /// `Main.qml` reports it.
     property bool embeddedSetupHosted: true
     property bool embeddedStartHosted: true
-    property bool embeddedRestartHosted: false
+    property bool embeddedRestartHosted: true
 
     /// Every `startEmbeddedNode` the panel issued. `Main.qml` performs the call;
     /// here it is only recorded, so a test can tell "the panel asked this host
     /// to start" from "the setup was raised".
     property var startLog: []
     function startEmbeddedNode(passphrase) { startLog.push(passphrase); }
+    property var restartLog: []
+    function restartEmbeddedNode(passphrase) { restartLog.push(passphrase); }
 
     property var listLog: []
     function call(method, args, onOk, onFail) {
@@ -159,6 +160,7 @@ Item {
         if (!routesEmbeddedAction(kind)) return;
         if (kind === "setup") openSetup();
         else if (kind === "start") startEmbeddedNode("");
+        else if (kind === "restart") restartEmbeddedNode("");
     }
 
     function routesEmbeddedAction(kind) {
@@ -279,12 +281,13 @@ Item {
             harness.embeddedStartSucceeded = false;
             harness.embeddedSetupHosted = true;
             harness.embeddedStartHosted = true;
-            harness.embeddedRestartHosted = false;
+            harness.embeddedRestartHosted = true;
             harness.settingsOpen = false;
             harness.setupOpen = false;
             harness.refreshCount = 0;
             harness.listLog = [];
             harness.startLog = [];
+            harness.restartLog = [];
 
             fake.mode = "embedded";
             fake.identityExists = false;
@@ -440,30 +443,30 @@ Item {
         /// now armed in the ordinary configuration rather than only
         /// hypothetically.
         function test_every_hosted_kind_is_one_the_host_routes() {
-            // Today's configuration: setup and start are hosted; restart is not.
+            // Today's configuration: all three are hosted.
             compare(harness.routesEmbeddedAction("setup"), true,
                     "setup is hosted, so it must route");
             compare(harness.routesEmbeddedAction("start"), true,
                     "and so is a start, now that `encrypted` says whether a "
                     + "passphrase is needed");
-            compare(harness.routesEmbeddedAction("restart"), false,
-                    "a restart is not: it is two calls whose refusals are "
-                    + "different sentences, and nothing sequences the pair");
-
-            // **The two flags are independent**, which is the split this change
-            // made. One flag for both would answer the same in each leg below.
-            harness.embeddedStartHosted = false;
-            compare(harness.routesEmbeddedAction("start"), false,
-                    "unhosting the start unroutes it");
-            compare(harness.routesEmbeddedAction("restart"), false,
-                    "and leaves the restart where it was");
-
-            harness.embeddedStartHosted = true;
-            harness.embeddedRestartHosted = true;
             compare(harness.routesEmbeddedAction("restart"), true,
                     "a hosted restart must be routed, not silently dropped: an "
                     + "enabled control that does nothing is the defect this "
                     + "capability exists to remove");
+
+            // **The two flags are independent.** One flag for both would answer
+            // the same in each leg below.
+            harness.embeddedStartHosted = false;
+            compare(harness.routesEmbeddedAction("start"), false,
+                    "unhosting the start unroutes it");
+            compare(harness.routesEmbeddedAction("restart"), true,
+                    "and leaves the restart where it was");
+            harness.embeddedStartHosted = true;
+
+            // Accepting the kind is half of it. The act has to happen.
+            harness.takeEmbeddedAction("restart");
+            compare(harness.restartLog, [""], "the request reaches a restart");
+            compare(harness.startLog, [], "and is not taken for a bare start");
 
             // And an unnamed kind still routes nowhere, so this is not
             // satisfied by a host that accepts everything.

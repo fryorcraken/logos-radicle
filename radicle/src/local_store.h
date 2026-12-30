@@ -50,6 +50,11 @@ struct NodePaths {
     /// path, and what do I say if not" — while the mode-specific half is decided
     /// once, where the mode is already known (`storeForSettings`).
     std::string absentProfileReason;
+
+    /// What to tell the user when the profile's key is encrypted and nothing
+    /// here can unlock it for a write, or "" for the backend's own wording,
+    /// which advises `rad auth`. A field for the reason above.
+    std::string lockedKeyReason;
 };
 
 /// The `sun_path` capacity for a Unix domain socket on Linux, NUL included.
@@ -160,6 +165,9 @@ public:
     /// `getCapabilities().pathsProblem` because it is the difference between
     /// "the node is not running" and "we could never have talked to it".
     const std::string& pathsProblem() const { return m_paths.problem; }
+
+    /// See `NodePaths::lockedKeyReason`. Handed to `LocalWriter`.
+    const std::string& lockedKeyReason() const { return m_paths.lockedKeyReason; }
 
     /// True when `home()` looks like a real Radicle profile (has storage/).
     bool available() const { return m_available; }

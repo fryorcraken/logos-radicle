@@ -52,7 +52,12 @@ use crate::local::{error, open_storage, parse_rid};
 /// not have one. It returns an error naming the fix instead of failing
 /// obscurely at signing time, because `can_write` is what the UI asks before
 /// it offers a compose box at all.
-fn signer(home: &str) -> Result<radicle::profile::Signer, String> {
+///
+/// Which fix that is depends on whose home this is, and only the caller knows.
+/// A non-empty `locked_key_reason` is the caller's own sentence for this case
+/// and replaces the `rad auth` wording below. That wording is right for a home
+/// the user manages with `rad`, and wrong for the embedded one.
+fn signer(home: &str, locked_key_reason: &str) -> Result<radicle::profile::Signer, String> {
     let keys_dir = std::path::Path::new(home).join("keys");
     let keystore = Keystore::new(&keys_dir);
 
@@ -82,24 +87,27 @@ fn signer(home: &str) -> Result<radicle::profile::Signer, String> {
 
     // "An agent is running" and "the agent holds this key" are different
     // facts, and only the second makes a write signable — so both failures are
-    // reported separately, and both name the command that fixes them.
-    let agent = radicle::crypto::ssh::agent::Agent::connect().map_err(|e| {
-        format!(
-            "your Radicle key is encrypted and ssh-agent is not reachable ({e}) \
-             — run `rad auth` in a terminal to unlock it for this session"
-        )
-    })?;
+    // reported separately, unless the caller has its own sentence for both.
+    let locked = |cause: String| {
+        if locked_key_reason.is_empty() {
+            format!(
+                "your Radicle key is encrypted and {cause} \
+                 — run `rad auth` in a terminal to unlock it for this session"
+            )
+        } else {
+            locked_key_reason.to_string()
+        }
+    };
+    let agent = radicle::crypto::ssh::agent::Agent::connect()
+        .map_err(|e| locked(format!("ssh-agent is not reachable ({e})")))?;
 
     let verifying = (&public)
         .try_into()
         .map_err(|e| format!("the local node key is not a valid signing key: {e}"))?;
 
-    let agent_signer = agent.into_signer(verifying).map_err(|e| {
-        format!(
-            "your Radicle key is encrypted and ssh-agent does not hold it ({e}) \
-             — run `rad auth` in a terminal to unlock it for this session"
-        )
-    })?;
+    let agent_signer = agent
+        .into_signer(verifying)
+        .map_err(|e| locked(format!("ssh-agent does not hold it ({e})")))?;
 
     Ok(radicle::profile::Signer::Agent(agent_signer))
 }
@@ -118,8 +126,10 @@ fn signer(home: &str) -> Result<radicle::profile::Signer, String> {
 /// rather than an `{"error":...}`: "you cannot write" is an answer to the
 /// question asked, not a failure to answer it. `getCapabilities` merges this
 /// into its own reply.
-pub fn can_write(home: &str) -> String {
-    match signer(home) {
+///
+/// `locked_key_reason` is described at `signer`; empty means the default.
+pub fn can_write(home: &str, locked_key_reason: &str) -> String {
+    match signer(home, locked_key_reason) {
         Ok(s) => {
             use radicle::crypto::Signer as _;
             json!({
@@ -224,8 +234,15 @@ fn announce(home: &str, socket: &str, rid: &str) -> Option<String> {
 /// `control_socket_path` for why it is a parameter and not an environment read.
 ///
 /// -> `{"id":"<entry id>","announced":bool[,"announceError":"…"]}`
-pub fn comment_on_issue(home: &str, socket: &str, rid: &str, id: &str, body: &str) -> String {
-    match comment_on_issue_inner(home, socket, rid, id, body) {
+pub fn comment_on_issue(
+    home: &str,
+    socket: &str,
+    locked_key_reason: &str,
+    rid: &str,
+    id: &str,
+    body: &str,
+) -> String {
+    match comment_on_issue_inner(home, socket, locked_key_reason, rid, id, body) {
         Ok(v) => v,
         Err(e) => error(e),
     }
@@ -234,6 +251,7 @@ pub fn comment_on_issue(home: &str, socket: &str, rid: &str, id: &str, body: &st
 fn comment_on_issue_inner(
     home: &str,
     socket: &str,
+    locked_key_reason: &str,
     rid: &str,
     id: &str,
     body: &str,
@@ -246,7 +264,7 @@ fn comment_on_issue_inner(
     }
 
     let repo = open_repo_for_write(home, rid)?;
-    let signer = signer(home)?;
+    let signer = signer(home, locked_key_reason)?;
     let oid = id
         .parse::<radicle::cob::ObjectId>()
         .map_err(|e| format!("invalid issue id '{id}': {e}"))?;
@@ -296,8 +314,15 @@ fn comment_on_issue_inner(
 ///
 /// Note `id` here is the **issue's** id, not an entry id — it is what a view
 /// passes straight back to `localGetIssue` to open what was just created.
-pub fn create_issue(home: &str, socket: &str, rid: &str, title: &str, description: &str) -> String {
-    match create_issue_inner(home, socket, rid, title, description) {
+pub fn create_issue(
+    home: &str,
+    socket: &str,
+    locked_key_reason: &str,
+    rid: &str,
+    title: &str,
+    description: &str,
+) -> String {
+    match create_issue_inner(home, socket, locked_key_reason, rid, title, description) {
         Ok(v) => v,
         Err(e) => error(e),
     }
@@ -306,6 +331,7 @@ pub fn create_issue(home: &str, socket: &str, rid: &str, title: &str, descriptio
 fn create_issue_inner(
     home: &str,
     socket: &str,
+    locked_key_reason: &str,
     rid: &str,
     title: &str,
     description: &str,
@@ -335,7 +361,7 @@ fn create_issue_inner(
     }
 
     let repo = open_repo_for_write(home, rid)?;
-    let signer = signer(home)?;
+    let signer = signer(home, locked_key_reason)?;
 
     let id = {
         let mut store = issue::Issues::open(&repo, WriteAs::new(&signer))

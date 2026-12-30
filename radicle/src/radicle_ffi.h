@@ -80,7 +80,11 @@ char* radicle_local_get_patch(const char* home, const char* rid, const char* id)
 ///
 /// -> {"canWrite":true,"nodeId":"did:key:z6Mk…"}
 /// -> {"canWrite":false,"reason":"…"}
-char* radicle_local_can_write(const char* home);
+///
+/// `locked_key_reason` is the `reason` to give when the key is encrypted and
+/// nothing here can unlock it. Empty means the default, which advises
+/// `rad auth`. See `NodePaths::lockedKeyReason`.
+char* radicle_local_can_write(const char* home, const char* locked_key_reason);
 
 /// Posts a comment on an issue's discussion thread.
 ///
@@ -96,8 +100,10 @@ char* radicle_local_can_write(const char* home);
 /// to `<home>/node/control.sock`. Because an unannounced write is legitimately
 /// not an error, that disagreement surfaced nowhere. Empty falls back to
 /// `<home>/node/control.sock`.
+///
+/// `locked_key_reason` as in `radicle_local_can_write`; here it is the `error`.
 char* radicle_local_comment_on_issue(const char* home, const char* socket,
-                                     const char* rid, const char* id,
+                                     const char* locked_key_reason, const char* rid, const char* id,
                                      const char* body);
 
 /// Opens a new issue. `description` becomes its root comment.
@@ -107,9 +113,9 @@ char* radicle_local_comment_on_issue(const char* home, const char* socket,
 /// The `id` is the ISSUE's id, not an entry id — a caller passes it straight
 /// to `radicle_local_get_issue` to open what was just created.
 ///
-/// `socket` as above.
+/// `socket` and `locked_key_reason` as above.
 char* radicle_local_create_issue(const char* home, const char* socket,
-                                 const char* rid, const char* title,
+                                 const char* locked_key_reason, const char* rid, const char* title,
                                  const char* description);
 
 // ---------------------------------------------------------------------------

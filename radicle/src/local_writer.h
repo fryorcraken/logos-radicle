@@ -43,7 +43,12 @@ public:
     /// runtime dir the two disagreed by default, and nothing said so: an
     /// unannounced write is legitimately not an error, so the comment saved
     /// fine and the network simply never heard. One resolver, passed down.
-    LocalWriter(std::string home, std::string socket);
+    ///
+    /// `lockedKeyReason` is `LocalStore::lockedKeyReason()`: what a refusal
+    /// says when the key is encrypted and cannot be unlocked. It has no default
+    /// value, so that no caller can leave it out and give one mode's advice to
+    /// a user in another. "" asks for the backend's own wording.
+    LocalWriter(std::string home, std::string socket, std::string lockedKeyReason);
 
     const std::string& home() const { return m_home; }
 
@@ -69,6 +74,7 @@ public:
 private:
     std::string m_home;
     std::string m_socket;
+    std::string m_lockedKeyReason;
 };
 
 } // namespace radicle

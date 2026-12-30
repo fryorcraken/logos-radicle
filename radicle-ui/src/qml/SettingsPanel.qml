@@ -50,6 +50,10 @@ Item {
     /// and the git preflight readout.
     property var caps: ({})
 
+    /// The node section, for the host to wire: `node.control`, `node.mode` and
+    /// the rest of what NodeSection.qml reads.
+    readonly property alias node: nodeSection
+
     /// The user is done here. The HOST decides what that means — see the
     /// close control below for why this panel does not close itself.
     signal closed()
@@ -92,7 +96,10 @@ Item {
     // Test-observable state, in the same spirit as Main.qml's: assertions
     // should ask the component what it believes rather than infer it from
     // rendered pixels.
-    readonly property string currentMode: settings.mode || "local"
+    ///
+    /// The mode comes from the capabilities, as the header's does, and not from
+    /// `settings`: that is read once, so it misses a switch made in the header.
+    readonly property string currentMode: caps.mode || "explore"
     readonly property string currentGitPath: settings.gitPath || ""
     readonly property bool hasError: lastError !== ""
 
@@ -289,6 +296,18 @@ Item {
                             : []
             unavailableReason: panel.caps.modeUnavailableReason || ""
             onModeChosen: function (mode) { panel.apply("mode", mode); }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: Theme.border
+        }
+
+        NodeSection {
+            id: nodeSection
+            objectName: "nodeSection"
+            Layout.fillWidth: true
         }
 
         Rectangle {
