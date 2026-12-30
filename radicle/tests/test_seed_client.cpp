@@ -515,6 +515,28 @@ LOGOS_TEST(a_search_hit_of_an_unexpected_shape_does_not_throw)
     LOGOS_ASSERT_EQ(client.listRepos("x", 0, 10).size(), size_t(5));
 }
 
+LOGOS_TEST(a_count_reported_only_under_cobs_reaches_the_project_meta)
+{
+    // As seed.radicle.xyz answers for a repository with issues and no patches.
+    const std::string repo = R"({"rid":"rad:zA",
+        "payloads":{"xyz.radicle.project":{"data":{"name":"a"}}},
+        "cobs":{"issues":{"open":7,"closed":0}}})";
+    FakeSeed seed;
+    seed.replies["/repos?"] = "[" + repo + ",null,{\"cobs\":[]},"
+        R"({"cobs":{"issues":{"open":1}},"payloads":{"xyz.radicle.project":{"meta":3}}}])";
+    seed.replies["/repos/rad"] = repo;
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    const auto listed = client.listRepos("", 0, 10);
+    LOGOS_ASSERT_EQ(listed.size(), size_t(4));
+    for (const auto& got : {listed[0], client.getRepo("rad:zA")}) {
+        const auto& meta = got["payloads"]["xyz.radicle.project"]["meta"];
+        LOGOS_ASSERT_EQ(meta["issues"]["open"].get<int>(), 7);
+        LOGOS_ASSERT_FALSE(meta.contains("patches"));
+    }
+}
+
 LOGOS_TEST(a_refused_search_is_an_error)
 {
     FakeSeed seed;

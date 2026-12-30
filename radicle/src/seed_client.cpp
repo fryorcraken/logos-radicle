@@ -58,6 +58,27 @@ std::string toLowerAscii(std::string s)
     return s;
 }
 
+/// A seed reports the issue and patch counts under `cobs`, and repeats them
+/// under the project's `meta` only when the repository has both. A view reads
+/// `meta`, so put whichever count is there in it.
+nlohmann::json withCounts(nlohmann::json repo)
+{
+    if (!repo.is_object() || !repo.contains("cobs") || !repo["cobs"].is_object()
+        || !repo.contains("payloads") || !repo["payloads"].is_object())
+        return repo;
+
+    auto project = repo["payloads"].find("xyz.radicle.project");
+    if (project == repo["payloads"].end() || !project->is_object()) return repo;
+
+    for (const char* kind : {"issues", "patches"}) {
+        if (!repo["cobs"].contains(kind)) continue;
+        auto& meta = (*project)["meta"];
+        if (!meta.is_null() && !meta.is_object()) return repo;
+        if (!meta.contains(kind)) meta[kind] = repo["cobs"][kind];
+    }
+    return repo;
+}
+
 /// The seed's search describes a repository differently from every other
 /// endpoint: a payload is bare rather than under `data`, and `seeding` is
 /// called `seeds`. A view reads one shape, so give it that one.
@@ -225,7 +246,12 @@ nlohmann::json SeedClient::listRepos(const std::string& query, int64_t page, int
     const std::string paging = "page=" + std::to_string(page)
                              + "&perPage=" + std::to_string(perPage);
     const std::string wanted = trimSpaces(query);
-    if (wanted.empty()) return getJson("/repos?" + paging);
+    if (wanted.empty()) {
+        nlohmann::json repos = getJson("/repos?" + paging);
+        if (!repos.is_array()) return repos;
+        for (auto& repo : repos) repo = withCounts(std::move(repo));
+        return repos;
+    }
 
     nlohmann::json hits = searchRepos(wanted, paging);
 
@@ -247,7 +273,7 @@ nlohmann::json SeedClient::searchRepos(const std::string& query, const std::stri
 
 nlohmann::json SeedClient::getRepo(const std::string& rid)
 {
-    return getJson("/repos/" + urlEncode(rid));
+    return withCounts(getJson("/repos/" + urlEncode(rid)));
 }
 
 nlohmann::json branchesFrom(const nlohmann::json& repo)
