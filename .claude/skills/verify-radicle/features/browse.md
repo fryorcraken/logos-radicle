@@ -34,16 +34,15 @@ Preconditions:
 - **Open an issue.** Run `drive click sectionTab --text Issues`, `drive wait "root.issueCount > 0"`, `drive click issueRow` and `drive wait "root.threadCommentCount > 0"`. Return with `drive click threadBackButton`, because an open thread hides the tabs.
 - **Filter patches.** Run `drive click sectionTab --text Patches`, then `drive click filterChip --text merged` and `drive wait "root.patchStatus === 'merged'"`. The seeded repository has no patches, so the list says `No patches`.
 - **Mode, from Settings.** Run `drive click settingsToggle`, `drive wait root.settingsShown`, `drive click modePick_embedded` and `drive wait "root.mode === 'embedded'"`. Close with `drive click settingsBackButton`.
-- **Explore and search.** From a fresh start, run `drive wait "root.repoCount > 0" 60`. Then `drive click --text "Search repositories"`, `drive type heartwood`, `drive enter` and `drive wait "root.navBusy === false && root.repoCount > 0" 60`. `drive shot search` shows only repositories that match.
+- **Explore and search.** From a fresh start, run `drive wait "root.repoCount > 0" 60`. Then `drive click --text "Search repositories"`, `drive type heartwood`, `drive enter` and `drive wait "root.navBusy === false && root.repoCount === 1" 60`. `drive shot search` shows only `heartwood`.
 - **Change seed.** Run `drive click seedPicker`, which puts the cursor at the end of the current seed's name. Type a suffix, such as `drive type .invalid`, then `drive enter`. A seed that does not answer is refused with an error in the status strip.
 - **No profile.** Run `drive start --run bare` without `--seeded`, `drive click sourceToggle_local --run bare` and `drive wait "root.mode === 'local'" --run bare`. `root.localAvailable` is false and `root.navError` names the home it looked in.
 
 ## Gotchas
 
 - `localAvailable`, `canWrite` and the DID describe the mode in force. All are false or empty in Explore, whatever profile exists.
-- Settings loads the mode once and does not follow later changes. On a first run it marks Local while the app is in Explore, and clicking the marked card does nothing. Issue #62 has the wrong default. Choose Local from the header.
-- Search returns the unfiltered list while `listRepos` in `radicle/src/seed_client.cpp` sends `/repos?query=`, which the seed ignores. Its search is `/repos/search?q=`. Report the step as failed. The `wait` passes either way, so read the shot.
 - The rows a public seed returns change. Assert that rows arrived, not which ones.
+- Search results show a dash for issues and patches until opened. The seed leaves those counts out of its search replies.
 - The module answers one call at a time. After a slow seed request, the next call waits behind it.
 - `drive enter` emits the field's `accepted` signal, because the inspector cannot send the Enter key.
 - Choosing a seed from the box's arrow is not covered: the arrow has no name to click. Report it as not driven.
