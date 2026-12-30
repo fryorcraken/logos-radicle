@@ -87,7 +87,13 @@ Item {
         width: 600
         caps: harness.defaultCaps
         fetchSettings: function (cb) { fakeBackend.get(cb); }
-        saveSetting: function (k, v, cb) { fakeBackend.set(k, v, cb); }
+        // The module pushes its capabilities after every settings write, and
+        // the mode in force is one of them.
+        saveSetting: function (k, v, cb) {
+            fakeBackend.set(k, v, cb);
+            panel.caps = Object.assign({}, panel.caps,
+                                       { mode: fakeBackend.stored.mode });
+        }
     }
 
     /// Find the first descendant carrying `name` as its objectName.
@@ -532,6 +538,17 @@ Item {
 
             panel.apply("mode", "embedded");
             compare(panel.currentMode, "embedded");
+        }
+
+        /// The header switches the mode too, and this panel is not told.
+        function test_the_panel_follows_a_mode_switched_elsewhere() {
+            panel.caps = Object.assign({}, panel.caps, { mode: "embedded" });
+            compare(panel.currentMode, "embedded");
+        }
+
+        function test_before_any_reply_the_panel_shows_the_default_mode() {
+            panel.caps = ({});
+            compare(panel.currentMode, "explore");
         }
 
         function test_a_refused_git_path_surfaces_the_message_and_changes_nothing() {

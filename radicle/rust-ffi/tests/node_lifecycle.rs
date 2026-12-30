@@ -181,6 +181,50 @@ fn a_node_starts_answers_its_socket_and_stops() {
 }
 
 #[test]
+fn a_socket_file_left_by_a_killed_node_does_not_block_the_next_start() {
+    with_socket("stale", |socket| {
+        let fx = init_profile("node-stale");
+
+        // What SIGKILL leaves: the file, with nobody listening behind it.
+        // Dropping a listener closes it and does not unlink the path.
+        drop(std::os::unix::net::UnixListener::bind(socket).unwrap());
+        assert!(std::path::Path::new(socket).exists());
+
+        let reply = parse(&node::start(&fx.home(), socket, ""));
+        assert_eq!(reply["started"], serde_json::json!(true), "{reply}");
+        assert!(socket_is_live(socket));
+        stop_and_forget();
+    });
+}
+
+#[test]
+fn a_socket_somebody_is_listening_on_is_refused_and_left_alone() {
+    with_socket("in-use", |socket| {
+        let fx = init_profile("node-in-use");
+        let _other = std::os::unix::net::UnixListener::bind(socket).unwrap();
+
+        let reply = parse(&node::start(&fx.home(), socket, ""));
+        assert!(reply["error"].as_str().unwrap().contains("another node"));
+        assert!(socket_is_live(socket), "the other listener was cut off");
+    });
+}
+
+#[test]
+fn a_file_that_is_not_a_socket_is_never_removed() {
+    with_socket("not-a-socket", |socket| {
+        let fx = init_profile("node-not-a-socket");
+        // Connecting to a regular file is refused too, so the refusal alone
+        // cannot tell this from a dead node's socket.
+        std::fs::write(socket, "the user's").unwrap();
+
+        let reply = parse(&node::start(&fx.home(), socket, ""));
+        assert!(reply["error"].is_string(), "{reply}");
+        assert_eq!(std::fs::read_to_string(socket).unwrap(), "the user's");
+        std::fs::remove_file(socket).unwrap();
+    });
+}
+
+#[test]
 fn a_node_that_cannot_bind_reports_failure_and_registers_nothing() {
     // A start that fails must leave no node behind, or the module is
     // permanently unstartable after one bad socket: the next `start` would be

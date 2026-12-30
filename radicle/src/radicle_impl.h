@@ -616,6 +616,9 @@ public:
     /**
      * Search/list repos the seed replicates. `query` may be empty for all.
      * -> {"items":[<repo>],"page":N,"hasMore":bool}
+     *
+     * A repo found by a search has no `meta` and no `refs`, because the seed
+     * does not send them. `remoteGetRepo` has both.
      */
     std::string remoteListRepos(const std::string& query, int64_t page, int64_t perPage);
 
@@ -782,6 +785,18 @@ logos_events:
 
     /// Local node availability flipped. Views should re-read getCapabilities().
     void localAvailabilityChanged(const std::string& capabilitiesJson);
+
+protected:
+    /**
+     * Stops the embedded node before the host ends this module's process.
+     *
+     * An SDK hook rather than a destructor: the generator reserves this name, so
+     * it never becomes an RPC method.
+     *
+     * It does not run when the process is killed, which is what Basecamp 0.3.0
+     * does on quit. `startNode` clears the socket file that leaves behind.
+     */
+    LogosShutdown aboutToUnload() override;
 
 private:
     // A `friend class` needs no prior forward declaration of RadicleImpl or

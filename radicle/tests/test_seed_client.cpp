@@ -434,7 +434,117 @@ LOGOS_TEST(a_search_query_is_percent_encoded)
     client.setTransport(seed.transport());
 
     client.listRepos("hello world/x", 0, 10);
-    LOGOS_ASSERT_TRUE(seed.asked("query=hello%20world%2Fx"));
+    LOGOS_ASSERT_TRUE(seed.asked("q=hello%20world%2Fx"));
+}
+
+namespace {
+
+/// A seed that answers as seed.radicle.xyz does: `/repos` ignores `query` and
+/// lists everything, `/repos/search` matches `q` and describes a repository
+/// with bare payloads and `seeds`.
+FakeSeed searchableSeed()
+{
+    FakeSeed seed;
+    seed.replies["/repos?"] = R"([{"rid":"rad:zONE"},{"rid":"rad:zTWO"}])";
+    seed.replies["/repos/search?q=heartwood&"] = R"([
+      {"rid":"rad:zONE",
+       "payloads":{"xyz.radicle.project":{"name":"heartwood","description":"d",
+                                          "defaultBranch":"main"}},
+       "seeds":614}])";
+    seed.replies["/repos/search?q=Heartwood&"] = "[]";
+    seed.replies["/repos/search?q=nothing&"] = "[]";
+    return seed;
+}
+
+} // namespace
+
+LOGOS_TEST(a_search_returns_only_the_repositories_that_match)
+{
+    FakeSeed seed = searchableSeed();
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    LOGOS_ASSERT_EQ(client.listRepos("heartwood", 0, 10).size(), size_t(1));
+    LOGOS_ASSERT_EQ(client.listRepos("nothing", 0, 10).size(), size_t(0));
+    LOGOS_ASSERT_EQ(client.listRepos("", 0, 10).size(), size_t(2));
+}
+
+LOGOS_TEST(a_search_hit_has_the_shape_of_a_listed_repository)
+{
+    FakeSeed seed = searchableSeed();
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    const auto hit = client.listRepos("heartwood", 0, 10)[0];
+    const auto& project = hit["payloads"]["xyz.radicle.project"]["data"];
+    LOGOS_ASSERT_EQ(project["name"].get<std::string>(), std::string("heartwood"));
+    LOGOS_ASSERT_EQ(project["defaultBranch"].get<std::string>(), std::string("main"));
+    LOGOS_ASSERT_EQ(hit["seeding"].get<int>(), 614);
+}
+
+LOGOS_TEST(a_search_passes_the_page_it_was_asked_for)
+{
+    FakeSeed seed = searchableSeed();
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    client.listRepos("heartwood", 3, 25);
+    LOGOS_ASSERT_TRUE(seed.asked("page=3"));
+    LOGOS_ASSERT_TRUE(seed.asked("perPage=25"));
+}
+
+LOGOS_TEST(a_search_finds_a_repository_whatever_case_or_spaces_were_typed)
+{
+    FakeSeed seed = searchableSeed();
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    LOGOS_ASSERT_EQ(client.listRepos("Heartwood", 0, 10).size(), size_t(1));
+    LOGOS_ASSERT_EQ(client.listRepos(" heartwood ", 0, 10).size(), size_t(1));
+    LOGOS_ASSERT_EQ(client.listRepos("   ", 0, 10).size(), size_t(2));
+}
+
+LOGOS_TEST(a_search_hit_of_an_unexpected_shape_does_not_throw)
+{
+    FakeSeed seed;
+    seed.replies["/repos/search"] =
+        R"([null, 7, {"rid":"rad:zA"}, {"payloads":[]}, {"payloads":{"p":null}}])";
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    LOGOS_ASSERT_EQ(client.listRepos("x", 0, 10).size(), size_t(5));
+}
+
+LOGOS_TEST(a_count_reported_only_under_cobs_reaches_the_project_meta)
+{
+    // As seed.radicle.xyz answers for a repository with issues and no patches.
+    const std::string repo = R"({"rid":"rad:zA",
+        "payloads":{"xyz.radicle.project":{"data":{"name":"a"}}},
+        "cobs":{"issues":{"open":7,"closed":0}}})";
+    FakeSeed seed;
+    seed.replies["/repos?"] = "[" + repo + ",null,{\"cobs\":[]},"
+        R"({"cobs":{"issues":{"open":1}},"payloads":{"xyz.radicle.project":{"meta":3}}}])";
+    seed.replies["/repos/rad"] = repo;
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    const auto listed = client.listRepos("", 0, 10);
+    LOGOS_ASSERT_EQ(listed.size(), size_t(4));
+    for (const auto& got : {listed[0], client.getRepo("rad:zA")}) {
+        const auto& meta = got["payloads"]["xyz.radicle.project"]["meta"];
+        LOGOS_ASSERT_EQ(meta["issues"]["open"].get<int>(), 7);
+        LOGOS_ASSERT_FALSE(meta.contains("patches"));
+    }
+}
+
+LOGOS_TEST(a_refused_search_is_an_error)
+{
+    FakeSeed seed;
+    seed.failEverything = true;
+    SeedClient client("https://example.test");
+    client.setTransport(seed.transport());
+
+    LOGOS_ASSERT_TRUE(isError(client.listRepos("Heartwood", 0, 10)));
 }
 
 // ---------------------------------------------------------------------------

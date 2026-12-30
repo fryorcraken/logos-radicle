@@ -92,7 +92,10 @@ Item {
     // Test-observable state, in the same spirit as Main.qml's: assertions
     // should ask the component what it believes rather than infer it from
     // rendered pixels.
-    readonly property string currentMode: settings.mode || "local"
+    ///
+    /// The mode comes from the capabilities, as the header's does, and not from
+    /// `settings`: that is read once, so it misses a switch made in the header.
+    readonly property string currentMode: caps.mode || "explore"
     readonly property string currentGitPath: settings.gitPath || ""
     readonly property bool hasError: lastError !== ""
 
