@@ -118,7 +118,7 @@ where the catalog expects one module per submodule:
 scaffold-managed project; the next section is the verb table. Raw `nix build`
 has exactly **two** legitimate uses here — the core module's unit tests,
 because `lgs` has no verb for a flake's `checks` outputs, and the e2e layer's
-dev Basecamp (see "The two things `lgs` genuinely does not cover" below). If
+dev Basecamp and `lgpm` (see "The two things `lgs` genuinely does not cover" below). If
 you find yourself writing a `nix build` pair with a hand-written
 `--override-input`, or `mkdir dist && cp result-*/*.lgx`, stop — `lgs` already
 does that, and does it in dependency order.
@@ -210,8 +210,8 @@ an open PR branch can, and did.
 For background on the release line: v0.3.0 moved the module table from
 `[basecamp.modules.*]` to the top-level `[modules.*]` this repo uses, and added
 `develop`, `build`, `run` and `paths`. v0.4.0 narrowed scaffold to supporting
-**one Basecamp release at a time** (0.3.0 since then). **The verb table below
-was checked against released v0.5.0** with `lgs basecamp --help`.
+**one Basecamp release at a time**. **The verb table below was checked against
+released v0.6.0** with `lgs basecamp --help`.
 
 **`LGS_VERSION`, the `scaffold.toml` Basecamp and `lgpm` pins, and the
 `logos-module-builder` tag in both `flake.nix` files move as one set.** Scaffold
@@ -222,13 +222,17 @@ then accepts or refuses at runtime. Bumping one without the others builds
 cleanly and fails in the e2e layer, or not at all until a user loads the
 module. So a stack bump starts from a scaffold release, not from a Basecamp
 release. The reasoning is in the `scaffold-0-5` change's `design.md`, under
-`openspec/changes/archive/` once it has merged.
+`openspec/changes/archive/`. Two more things move at the same time:
+**sitometres**, which may not drive the new Basecamp, and **the logos cache's
+public key** in `ui-tests.yml`, which upstream rotates
+([`docs/e2e.md`](docs/e2e.md)).
 
-Do not be misled by `version = "0.2.0"` at the top of `scaffold.toml`: that is
-the **file schema** version, not the CLI version, and `0.2.0` is what `lgs`
-expects (`SCAFFOLD_TOML_SCHEMA_VERSION` in scaffold's own source, unchanged
-from 0.3.x through 0.5.0). Bumping it to match the CLI would make the file
-unparseable.
+**`version` at the top of `scaffold.toml` is the file schema version, not the
+CLI version** (`SCAFFOLD_TOML_SCHEMA_VERSION` in scaffold's source). Never bump
+it by hand. When a release changes it, every `lgs` command fails with an error
+that names `lgs init`, which migrates the file, moves all four repo pins and
+keeps the comments. `init` also writes `.claude/skills/`, `.cursor/`,
+`AGENTS.md` and `scaffold.toml.bak`; delete those.
 
 A build of scaffold from a clone can report the previous version: scaffold
 bumps the version string only in its release commit, so `--version` on a master
@@ -308,29 +312,15 @@ prefix). `launch` adds its own names on top of the environment it inherits and
 clears nothing, so a name scaffold does not write reaches Basecamp unchanged
 (`launch_env` and `apply_launch_env_overrides` in v0.5.0's
 `src/commands/basecamp.rs`; observed for `DISPLAY` in a launched instance's
-`/proc/<pid>/environ`). There are two such values here: `RAD_HOME` (next
-section) and the Wayland socket (below).
+`/proc/<pid>/environ`). `RAD_HOME` (next section) is such a value.
 
-**There is no `runtime_dir` on the profiles, on purpose.** Scaffold v0.5.0's
-default runtime dir is short, private and per profile, which is everything the
-old `/run/user/1000` pin was for, without sharing one directory between `alice`
-and `bob`. Do not add one back to fix a launch that exits at once with "Failed
-to create wl_display". The cause is the Wayland socket: libwayland resolves the
-session's relative `WAYLAND_DISPLAY` (`wayland-0`) against `XDG_RUNTIME_DIR`,
-which `launch` points at the private dir, where there is no compositor; and
-Basecamp's launcher forces Qt onto Wayland whenever `WAYLAND_DISPLAY` is set.
-Make the value absolute in your shell profile:
-
-```sh
-case "$WAYLAND_DISPLAY" in ''|/*) ;; *) export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ;; esac
-```
-
-It does nothing on an X11 session, where `WAYLAND_DISPLAY` is unset, and it
-needs no uid written down. That absolute value is the configuration measured
-working for `alice` and `bob` side by side; delivering it from the shell rather
-than from `scaffold.toml` follows from the inheritance above and has not itself
-been launched. Why it lives in your shell is Decision 5 of the `scaffold-0-5`
-design (`openspec/changes/archive/`).
+**There is no `runtime_dir` on the profiles, on purpose.** Scaffold's default
+runtime dir is short, private and per profile, which is everything the old
+`/run/user/1000` pin was for, without sharing one directory between `alice` and
+`bob`. Since v0.6.0 `launch` also makes a relative `WAYLAND_DISPLAY` absolute
+(`pin_wayland_display` in its `src/commands/basecamp.rs`), so the shell-profile
+line this file used to ask for is no longer needed. That is read from
+scaffold's source and tests, not from a launch on a Wayland desktop.
 
 ### Local mode under `lgs basecamp launch`
 
@@ -366,10 +356,10 @@ It rewrites the file, and the rewrite drops every comment. This repo's
 the way it is, and the record of the `sun_path` and Wayland bugs that each cost
 a debugging session. Losing them once re-opened one of those bugs.
 
-**Still true on v0.5.0, measured rather than read off release notes:** a
+**Still true on v0.6.0, measured rather than read off release notes:** a
 `setup` run there changed no value and deleted every comment line
 (`git diff scaffold.toml` shows it). The source agrees. `cmd_basecamp_setup`
-ends in an unconditional `save_project_config`, which v0.5.0's
+ends in an unconditional `save_project_config`, which v0.6.0's
 `src/project.rs` documents as "a destructive serialization", and the only
 comment-preserving writer is `init`'s.
 
@@ -395,9 +385,9 @@ outputs, so that stays `nix build '.#checks…'`.
 
 **Building a Basecamp without seeding profiles.** The e2e layer needs the dev
 `#app` binary and nothing else; every `lgs` path to a Basecamp goes through
-`setup`, which also builds lgpm, seeds `alice`/`bob`, and rewrites
-`scaffold.toml`. So `docs/e2e.md` step 1 is a raw `nix build` to a local
-out-link.
+`setup`, which also seeds `alice`/`bob` and rewrites `scaffold.toml`. So
+`docs/e2e.md` step 1 is a raw `nix build` of the Basecamp, and of the `lgpm`
+that installs the modules into it, to local out-links.
 
 Both are legitimate and neither is a sign you should hand-roll the rest.
 Everything else has a verb. Use it.
@@ -434,7 +424,7 @@ the section on it above.
 **This repo now runs entirely on released scaffold, and has one open ask.**
 
 - **`basecamp setup` should preserve `scaffold.toml` comments** — the one still
-  open, and still live on v0.5.0. Briefly fixed inside #266, split out as #267,
+  open, and still live on v0.6.0. Briefly fixed inside #266, split out as #267,
   and #267 was closed unmerged, so there is no upstream PR to wait on. Not
   re-filed from here yet. Check the tracker before filing, because #267's
   thread holds the reviewer's objections a new attempt would have to answer.
@@ -813,7 +803,7 @@ packages to the rolling `nightly` release. Basecamp installs them through
 
 ### Does CI use `lgs`?
 
-**Yes — every module build goes through `lgs`.** Three kinds of raw
+**Yes — every module build goes through `lgs`.** Four kinds of raw
 `nix build` calls are left in CI, and none is a preference:
 
 - `ci.yml`'s **core-module unit tests**, because nothing exposes a flake's
@@ -822,8 +812,8 @@ packages to the rolling `nightly` release. Basecamp installs them through
   merges the per-platform packages — a tool this repo consumes, not a module
   build, and it comes from `logos-co/logos-package` exactly as the catalog's
   own action fetches it.
-- `ui-tests.yml`'s **Basecamp build**, because every `lgs` route to a Basecamp
-  binary goes through `setup`, which also seeds profiles this job does not want
+- `ui-tests.yml`'s **Basecamp and `lgpm` builds**, because every `lgs` route to
+  either binary goes through `setup`, which also seeds profiles this job does not want
   and rewrites `scaffold.toml`. See "The Basecamp the e2e layer builds" above.
 
 What `lgs` replaced:
@@ -831,9 +821,9 @@ What `lgs` replaced:
 - **`ci.yml`'s `build` job**: four `nix build` calls became one
   `lgs basecamp build --variant all`.
 - **`ui-tests.yml`**: two `nix build` calls became one
-  `lgs basecamp build --variant lgx`, and sitometres points `--app-dir`
-  straight at `.scaffold/basecamp/lgx/`. The `rm -rf dist && mkdir dist &&
-  cp …` staging step is gone entirely.
+  `lgs basecamp build --variant lgx`. `lgpm` then installs the result for
+  sitometres; [`docs/e2e.md`](docs/e2e.md) says why it cannot take the `.lgx`
+  files directly.
 
 Both workflows set `LOGOS_SCAFFOLD_PRINT_OUTPUT=1` as a job-level env var
 rather than passing `--print-output`, which is not a flag on `build` in the

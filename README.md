@@ -94,8 +94,10 @@ last release, so Basecamp offers it as an upgrade, and offers the next nightly
 the same way. Upgrade **Radicle Module** first, then **Radicle**. To go back to
 releases, remove this repository and install the released version of both.
 
-You need the Basecamp from step 1. One built from source with `lgs` does not
-load these packages. The same files are on the
+You need the Basecamp from step 1, and the latest one: a nightly is built for the
+newest Basecamp this repository supports, and an older one may refuse it. A
+Basecamp built from source with `lgs` does not load these packages. The same
+files are on the
 [`nightly` release](https://github.com/fryorcraken/logos-radicle/releases/tag/nightly)
 if you would rather install from a file.
 
@@ -163,11 +165,6 @@ lgs basecamp launch alice
 
 This builds and launches its own Basecamp from source, so it does not need the
 release download or the catalog from the previous section.
-
-On a Wayland desktop, `launch` needs an absolute `WAYLAND_DISPLAY` in your
-shell, or Basecamp exits at once with "Failed to create wl_display". CLAUDE.md,
-"Environment goes in `scaffold.toml`", has the one line to add to your shell
-profile and says why it is not in `scaffold.toml`.
 
 > **After any `lgs basecamp setup`, run `git diff scaffold.toml`.** `setup`
 > rewrites the file and drops every comment, including the block explaining the

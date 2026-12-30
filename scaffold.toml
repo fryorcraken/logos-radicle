@@ -1,23 +1,23 @@
 [scaffold]
-version = "0.2.0"
+version = "0.3.0"
 
 [repos.lez]
 source = "https://github.com/logos-blockchain/logos-execution-zone.git"
-pin = "35d8df0d031315219f94d1546ceb862b0e5b208f"
+pin = "347821138182b9daf09b5a8472ef003d959f51b2"
 
 [repos.spel]
 source = "https://github.com/logos-co/spel.git"
-pin = "1db7c5f8af3165318f9046c13ab185e24773fd59"
+pin = "2258072f167dbde78ce0d5566bcc5b06ed8b4675"
 
 [repos.basecamp]
 source = "https://github.com/logos-co/logos-basecamp.git"
-pin = "bbe5da0e038ef19095690f4164a8ddaab0915821"
+pin = "12e35064e0342d8be94341efe8768a4fcddb9f19"
 build = "nix-flake"
 attr = "app"
 
 [repos.lgpm]
 source = "github:logos-co/logos-package-manager"
-pin = "d3af2972f51d9c542537d80d60ad8d20282ddcd1"
+pin = "88fd48e985fb566b2dfd50b1a5b69b3264a7125e"
 build = "nix-flake"
 attr = "cli"
 
@@ -34,18 +34,10 @@ home_dir = ".scaffold/wallet"
 
 [framework]
 kind = "default"
-version = "0.1.0"
-
-[framework.idl]
-spec = "lssa-idl/0.1.0"
-path = "idl"
 
 [localnet]
 port = 3040
 risc0_dev_mode = true
-
-[circuits]
-version = "0.4.1"
 
 # Why there is no `runtime_dir` on the profiles.
 #
@@ -56,21 +48,12 @@ version = "0.4.1"
 #     in-project path overflowed it and every module, Basecamp's own included,
 #     segfaulted at "Failed to register module for remote access".
 #   - be PER PROFILE, so two profiles never share socket names (scaffold#89).
-# Scaffold v0.5.0's default, /tmp/lgs-<project-hash>-<profile>, created 0700,
+# Scaffold's default, /tmp/lgs-<project-hash>-<profile>, created 0700,
 # does both. This file used to pin `runtime_dir = "/run/user/1000"` on alice
 # AND bob, which fixed the length and overrode the separation.
 #
-# If `launch` exits at once with "Failed to create wl_display", do NOT add the
-# pin back. The private runtime dir holds no compositor socket, so a RELATIVE
-# WAYLAND_DISPLAY (the session's `wayland-0`) resolves to nothing there, and
-# Basecamp's launcher forces Qt onto Wayland whenever WAYLAND_DISPLAY is set.
-# Make it absolute in your own shell profile; CLAUDE.md, "Environment goes in
-# `scaffold.toml`", has the line. It is not set here because the right value
-# is per machine and per session (a uid, and nothing at all on X11), and this
-# file is tracked.
-#
 # WARNING: `lgs basecamp setup` DESTROYS every comment in this file, and still
-# does on v0.5.0: a run there deleted every comment line and changed no value.
+# does on v0.6.0: a run there deleted every comment line and changed no value.
 # So run `git diff scaffold.toml` after any `setup` and restore what it took
 # (`git restore scaffold.toml`). Only `install` and `launch` need `setup`; no
 # CI job runs it, so this bites during interactive work.

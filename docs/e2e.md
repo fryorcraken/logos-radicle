@@ -11,23 +11,28 @@ is the one you repeat.
 # 1. The Basecamp with the QML inspector. That is the DEV `#app` — the
 #    inspector is off in the shipping outputs, not in the dev build. The rev
 #    is [repos.basecamp].pin in scaffold.toml, the one place it is written.
-#    Evaluating Basecamp 0.3.0's flake alone takes about 10 GB, and this one
-#    command holds that through the whole compile. On a machine that runs
+#    Evaluating Basecamp's flake takes several GB, and this one command
+#    holds that through the whole compile. On a machine that runs
 #    out of memory, evaluate and build in two processes instead, the way
 #    ui-tests.yml's "Build Basecamp" step does:
 #      drv=$(nix path-info --derivation --accept-flake-config "<flake>#app")
 #      nix build "$drv^*" -o result-basecamp
 nix build "github:logos-co/logos-basecamp/$(tomlq -r '.repos.basecamp.pin' scaffold.toml)#app" \
   -o result-basecamp --accept-flake-config
+#    And the package manager that installs the modules, at its own pin.
+nix build "github:logos-co/logos-package-manager/$(tomlq -r '.repos.lgpm.pin' scaffold.toml)#cli" \
+  -o result-lgpm
 
-# 2. Build the modules — the DEV variant, matching the dev Basecamp — and run
-#    the spec.
+# 2. Build the modules — the DEV variant, matching the dev Basecamp — install
+#    them, and run the spec.
 lgs basecamp build --variant lgx
+sh radicle-ui/tests/stage-e2e-modules.sh
 npx --yes '@paradoxcomputer/sitometres@0.2.0' \
   run radicle-ui/tests/ui/browse.yaml \
   --app radicle_ui \
-  --app-dir .scaffold/basecamp/lgx \
+  --app-dir .scaffold/basecamp/e2e-installed \
   --basecamp ./result-basecamp/bin/LogosBasecamp \
+  --env QT_LOGGING_RULES=logos.protocol.calls.debug=true \
   --strict          # without it sitometres exits 0 on INCONCLUSIVE
 ```
 
@@ -55,7 +60,10 @@ Basecamp 0.3.0: with a method name that is never called it failed while the
 `state:` beside it passed ("saw instead: radicle.remoteListBranches"), and with
 a name that WAS called, but by an earlier step (`radicle.remoteGetTree`), it
 failed too, so the list is checked against the calls that step's own wait made,
-not the whole run's. Keep a `state:` beside it anyway: `calls:` says a call was
+not the whole run's. **Since Basecamp 0.4 those calls are logged only when
+`QT_LOGGING_RULES` turns `logos.protocol.calls` on.** Without it every `calls:`
+fails with "no backend calls at all". `ui-tests.yml` and the wrapper scripts set
+it; a run by hand needs the `--env` line above. Keep a `state:` beside it anyway: `calls:` says a call was
 made, not that its reply was used.
 
 **`objectName` must sit on the clickable element**, not its parent. Naming a
@@ -173,7 +181,7 @@ feature. For a long time this file said that meant
 `#bin-bundle-dir-inspector`, and the job built it through
 `lgs basecamp setup --inspector`. **That was wrong, and cost a great deal of
 incidental complexity.** Reading logos-basecamp's `flake.nix`, first at 0.2.3
-and again at 0.3.0 (`bbe5da0`), where the three rows still read the same:
+and again at 0.4.2 (`12e3506`), where the three rows still read the same:
 
 | attr | inspector | feeds |
 |---|---|---|
@@ -238,8 +246,8 @@ change the tool that gates every spec.
 Basecamp 0.3.0. It stages the core module so that 0.3.0 reads it as the
 `linux-amd64` variant, which a dev Basecamp refuses ("supported variants
 [linux-x86_64-dev, linux-amd64-dev]"). `radicle` then never loads, and every
-spec times out at `open`. 0.2.0 against the same build passes browse,
-branches, write and local. **So at the next stack bump, re-run a spec on the
+spec times out at `open`. 0.2.0 cannot unpack a package for 0.4.x (next
+section). **So at the next stack bump, re-run a spec on the
 current sitometres before assuming the app broke.** The Basecamp pin moves only
 as part of that set (CLAUDE.md, "This is a scaffold-managed project"), so the
 bump is the moment this bites, and the e2e layer is the first place it shows.
@@ -255,20 +263,28 @@ dot-file is what the probe needs to *find beside* it.
 time by an agent that found the bug in sitometres' source and opened a
 duplicate without looking first.
 
-## Why `--app-dir` points straight at the build directory
+## Why the modules are installed with lgpm first
 
-**No copying into `dist/` is needed.** sitometres has no `--dist` flag; it
-takes a single `--app-dir` search root and looks for `.lgx` beneath it. Both
-modules must be findable from that one root, because `browse.yaml` declares
-`with: [radicle]`. The old instructions built each module separately — two
-sub-flake `result-*` symlinks, no single directory holding both — so they
-copied the pair into `dist/` purely to collect them. `lgs basecamp build`
-already does the collecting.
+`stage-e2e-modules.sh` installs both `.lgx` files into
+`.scaffold/basecamp/e2e-installed/` with `lgpm`, and `--app-dir` points there.
+sitometres can take the `.lgx` files directly, and did until Basecamp 0.4.
 
-Confirmed by a real run rather than inferred: sitometres consumes
-`.scaffold/basecamp/lgx/` as-is. It follows the `/nix/store` symlinks and is
-not confused by the `<NN>-` load-order prefix — the two details most likely to
-have broken it. **Do not "fix" this back into a copy step.**
+**Since 0.4 Basecamp re-hashes an installed app against its manifest before it
+loads it.** sitometres 0.2.0 unpacks a `.lgx` itself and leaves out the
+package's root `assets/`, so the hashes do not match. The spec then times out at
+`open`, and only Basecamp's log says why:
+
+```
+Refusing to load radicle_ui - its files were modified or damaged since it was installed
+```
+
+`lgpm` writes the tree Basecamp expects, and sitometres copies an installed tree
+unchanged. It is also the layout a user has. When a sitometres release unpacks
+`assets/`, point `--app-dir` back at `.scaffold/basecamp/lgx` and delete the
+script.
+
+`--app-dir` is a single search root, and `browse.yaml` declares
+`with: [radicle]`, so both modules have to be under it.
 
 ## Keep `radicle.url` on one line
 
