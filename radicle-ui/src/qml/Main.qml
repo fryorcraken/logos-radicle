@@ -1192,6 +1192,10 @@ Item {
                     repo: nav.repo
                     active: nav.view === "repo"
                     onBack: nav.back()
+                    onRepoRefreshed: function (repo) {
+                        nav.repo = repo;
+                        repoList.updateRepo(repo);
+                    }
                 }
             }
         }

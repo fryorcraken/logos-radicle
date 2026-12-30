@@ -63,6 +63,8 @@ public:
     /// `{"error":"<non-empty message>"}`, never the seed's body.
     nlohmann::json probe();
 
+    /// Every repository the seed lists, or those whose name contains `query`,
+    /// all in the one shape.
     nlohmann::json listRepos(const std::string& query, int64_t page, int64_t perPage);
     nlohmann::json getRepo(const std::string& rid);
     /**
@@ -101,6 +103,8 @@ public:
     std::string resolveSha(const std::string& rid, const std::string& ref);
 
 private:
+    nlohmann::json searchRepos(const std::string& query, const std::string& paging);
+
     /// What one GET under /api/v1 produced. `seedAnswered` says whose `body`
     /// is: the seed's own parsed 2xx reply when true, this client's
     /// `{"error":"<non-empty message>"}` when false. The two are otherwise the
