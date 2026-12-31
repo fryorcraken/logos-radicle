@@ -127,7 +127,7 @@ done
 
 echo "### install again, with the real peer"
 "$installer" install --yes --min-free-gb 5 --memory 4g --cpus 2 \
-  --node "$maintainer@$address" --trust "$maintainer" --trust "$agent" --repo "$rid"
+  --node "$maintainer@$address" --trust "$maintainer" --trust "did:key:$agent" --repo "$rid"
 "$installer" status | tee "$lab/status"
 ci=$(awk '/^CI identity/ { print $3 }' "$lab/status")
 [ "$ci" = "$first_identity" ] || fail "the second install changed the identity"

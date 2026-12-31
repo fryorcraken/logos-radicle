@@ -18,7 +18,7 @@ sudo ci/radicle/install.sh install \
 - `--node` is your own Radicle node, the only peer this machine dials. On the
   same machine, use `127.0.0.1` and the port in `rad config get node.listen`.
   That node must listen on the address. It can be loopback only.
-- `--trust` names who can start a job. `rad node status --only nid` prints an ID.
+- `--trust` names who can start a job. `rad self --did` prints an ID.
 
 The script lists its changes and asks before it makes them. The first run
 compiles Radicle, which takes about 15 minutes. At the end it prints a

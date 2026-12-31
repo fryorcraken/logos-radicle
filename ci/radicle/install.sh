@@ -54,6 +54,9 @@ as_ci() {
     DBUS_SESSION_BUS_ADDRESS="unix:path=$run/bus" "$@"
 }
 
+# Unlike `rad node status`, this answers while the node is stopped.
+ci_identity() { as_ci rad self --did | sed 's/^did:key://'; }
+
 check_machine() {
   local missing=() tool
   for tool in podman git python3 nft newuidmap pasta loginctl; do
@@ -267,15 +270,15 @@ EOF
   wait_for_repository
   cat <<EOF
 
-Installed. This CI identity is: $(as_ci rad node status --only nid)
+Installed. This CI identity is: $(ci_identity)
 On your own node, accept its results with:
-  rad follow $(as_ci rad node status --only nid) --alias radci
+  rad follow $(ci_identity) --alias radci
 EOF
 }
 
 do_status() {
   id "$user" >/dev/null 2>&1 || die "not installed"
-  echo "CI identity:  $(as_ci rad node status --only nid)"
+  echo "CI identity:  $(ci_identity)"
   echo "firewall:     $(systemctl is-active radci-firewall || true)"
   echo "node:         $(as_ci systemctl --user is-active radci-node || true)"
   echo "broker:       $(as_ci systemctl --user is-active radci-broker || true)"
@@ -322,7 +325,7 @@ while [ $# -gt 0 ]; do
   esac
   case $1 in
     --node) node=$2 ;;
-    --trust) trust+=("$2") ;;
+    --trust) trust+=("${2#did:key:}") ;;
     --repo) repo=$2 ;;
     --memory) memory=$2 ;;
     --cpus) cpus=$2 ;;
