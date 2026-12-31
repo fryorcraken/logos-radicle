@@ -155,6 +155,10 @@ unwanted=$(propose stranger | tail -1)
 as maintainer git --git-dir "$lab/maintainer/storage/${rid#rad:}" cat-file -e "$unwanted" ||
   fail "the stranger's patch never reached the maintainer, so this proves nothing"
 expect "$bad" failed
+# Not only "no log yet": the CI node must not even hold the commit.
+if git --git-dir "/home/radci/.radicle/storage/${rid#rad:}" cat-file -e "$unwanted" 2>/dev/null; then
+  fail "the CI node fetched the stranger's patch"
+fi
 if grep -ls "$unwanted" /home/radci/logs/*.log; then fail "the stranger's patch ran"; fi
 
 echo "### the maintainer reads signed results"

@@ -175,8 +175,9 @@ class AdapterTest(unittest.TestCase):
     def test_fetch_step_cannot_reach_private_addresses(self):
         # An address the container does not share, as another machine's would be.
         private = "10.99.0.1"
-        subprocess.run(["ip", "address", "add", private, "dev", "lo"], check=True)
-        self.addCleanup(subprocess.run, ["ip", "address", "del", private, "dev", "lo"])
+        on_lo = [f"{private}/32", "dev", "lo"]
+        subprocess.run(["ip", "address", "add", *on_lo], check=True)
+        self.addCleanup(subprocess.run, ["ip", "address", "del", *on_lo])
         with socket.create_server(("0.0.0.0", 0)) as server:
             port = server.getsockname()[1]
             # The control: the listener answers a user the firewall ignores.
