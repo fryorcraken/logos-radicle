@@ -132,6 +132,22 @@ Item {
                     "(would be 3 if it leaked through)");
         }
 
+        /// Opening the app reloads twice with the same query, source and mode:
+        /// once when the backend is ready and once when the mode settles.
+        function test_two_reloads_with_the_same_inputs_list_each_repository_once() {
+            list.query = "beta";
+            list.reload();
+            var older = deferredApp.pendingBySource["remote:beta"];
+            list.reload();
+
+            older.onOk({ items: [{ rid: "rad:0" }, { rid: "rad:1" }], hasMore: false });
+            compare(list.count, 0, "the older reply was used");
+            verify(list.loading, "the newer request is still in flight");
+
+            verify(deferredApp.deliver("remote", "beta", false));
+            compare(list.count, 2, "beta's fake reply carries exactly 2 items");
+        }
+
         /// Same failure, reached the way the source toggle reaches it: the
         /// query is unchanged but the source flips underneath an in-flight
         /// request (RepoList always requests "all" for local, so a plain

@@ -296,6 +296,9 @@ Item {
 
     ListModel { id: repos }
 
+    /// Counts the requests made, so that only the newest one fills the list.
+    property int request_: 0
+
     function reload() {
         page_ = 0;
         repos.clear();
@@ -352,12 +355,17 @@ Item {
         // other: `source` catches explore<->local (a different backend), and
         // `mode` catches local<->embedded (the same backend, a different node).
         // Capturing only the prefix is what let a Local reply land in Embedded.
+        //
+        // `wantRequest` catches what the inputs cannot: opening the app reloads
+        // twice for the same inputs, and both replies would be appended.
+        var wantRequest = ++request_;
         var wantSource = app.source;
         var wantMode = app.mode;
         var wantQuery = page.query;
         var wantPage = page_;
         app.call("ListRepos", args, function (data) {
-            if (app.source !== wantSource || app.mode !== wantMode
+            if (request_ !== wantRequest
+                || app.source !== wantSource || app.mode !== wantMode
                 || page.query !== wantQuery || page_ !== wantPage)
                 return;
             page.loading = false;
@@ -367,7 +375,8 @@ Item {
                 repos.append({ repo: items[i] });
             page.hasMore = !!data.hasMore;
         }, function () {
-            if (app.source !== wantSource || app.mode !== wantMode
+            if (request_ !== wantRequest
+                || app.source !== wantSource || app.mode !== wantMode
                 || page.query !== wantQuery || page_ !== wantPage)
                 return;
             page.loading = false;
