@@ -72,10 +72,10 @@ appear as:
 
 | Install | Shown as | What it is |
 |---|---|---|
-| first | **Radicle Module** | the core — all the logic, no UI of its own |
-| second | **Radicle** | the view you actually open |
+| first | **φ Radicle Module** | the core — all the logic, no UI of its own |
+| second | **φ Radicle** | the view you actually open |
 
-Install **Radicle Module** first: the view declares a dependency on it and is
+Install **φ Radicle Module** first: the view declares a dependency on it and is
 silently skipped if it is missing. The names are easy to get backwards — the
 one with the extra word is the invisible half.
 
@@ -91,8 +91,8 @@ https://raw.githubusercontent.com/fryorcraken/logos-radicle/main/nightly/logos-r
 It holds the same two modules, rebuilt each night that `main` has changed, with
 versions like `0.2.4-nightly.20261230.7`. A nightly counts as newer than the
 last release, so Basecamp offers it as an upgrade, and offers the next nightly
-the same way. Upgrade **Radicle Module** first, then **Radicle**. To go back to
-releases, remove this repository and install the released version of both.
+the same way. Upgrade **φ Radicle Module** first, then **φ Radicle**. To go back
+to releases, remove this repository and install the released version of both.
 
 You need the Basecamp from step 1, and the latest one: a nightly is built for the
 newest Basecamp this repository supports, and an older one may refuse it. A

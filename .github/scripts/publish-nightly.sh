@@ -20,7 +20,7 @@ In Basecamp's package manager, add this repository:
 https://raw.githubusercontent.com/$GH_REPO/main/nightly/logos-repo.json
 \`\`\`
 
-Then install **Radicle Module** first and **Radicle** second. The \`.lgx\` files below are the same two packages, for installing from a file.
+Then install **φ Radicle Module** first and **φ Radicle** second. The \`.lgx\` files below are the same two packages, for installing from a file.
 NOTES
 )
 
