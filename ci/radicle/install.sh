@@ -267,15 +267,15 @@ EOF
   wait_for_repository
   cat <<EOF
 
-Installed. This CI identity is: $(as_ci rad self --nid)
+Installed. This CI identity is: $(as_ci rad node status --only nid)
 On your own node, accept its results with:
-  rad follow $(as_ci rad self --nid) --alias radci
+  rad follow $(as_ci rad node status --only nid) --alias radci
 EOF
 }
 
 do_status() {
   id "$user" >/dev/null 2>&1 || die "not installed"
-  echo "CI identity:  $(as_ci rad self --nid)"
+  echo "CI identity:  $(as_ci rad node status --only nid)"
   echo "firewall:     $(systemctl is-active radci-firewall || true)"
   echo "node:         $(as_ci systemctl --user is-active radci-node || true)"
   echo "broker:       $(as_ci systemctl --user is-active radci-broker || true)"

@@ -108,8 +108,8 @@ start_node maintainer "$address"
 start_node agent ''
 start_node stranger ''
 sleep 3
-maintainer=$(as maintainer rad self --nid)
-agent=$(as agent rad self --nid)
+maintainer=$(as maintainer rad node status --only nid)
+agent=$(as agent rad node status --only nid)
 mkdir "$lab/project"
 cp -r "$source/." "$lab/project"
 rm -rf "$lab/project/.git"
