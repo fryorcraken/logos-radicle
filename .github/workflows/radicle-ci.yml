@@ -39,6 +39,9 @@ jobs:
             sleep 1
           done
           sudo podman exec machine systemctl --failed --no-pager
+          # Building an image drops the file capabilities that rootless podman
+          # needs on newuidmap. An installed Fedora has them.
+          sudo podman exec machine rpm --setcaps shadow-utils
 
       - name: Install, run and uninstall
         run: sudo podman exec machine /src/ci/radicle/tests/system-test.sh /src
