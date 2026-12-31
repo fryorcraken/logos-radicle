@@ -1,0 +1,13 @@
+[Unit]
+Description=Firewall for the Radicle CI user
+After=nftables.service
+Before=user.slice
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/radci/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet radci
+
+[Install]
+WantedBy=multi-user.target

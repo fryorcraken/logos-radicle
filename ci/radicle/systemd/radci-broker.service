@@ -1,0 +1,18 @@
+[Unit]
+Description=Radicle CI broker
+Wants=radci-node.service
+After=radci-node.service
+
+[Service]
+Environment=PATH=/usr/local/lib/radci/bin:/usr/bin:/bin RAD_PASSPHRASE=
+# The broker exits when the node is not answering yet, and a push that arrives
+# before it is back would get no job.
+ExecStartPre=/usr/bin/timeout 60 sh -c 'until [ -S "$HOME/.radicle/node/control.sock" ]; do sleep 1; done'
+ExecStart=/usr/local/lib/radci/bin/cib --config /etc/radci/cib.yaml process-events
+# podman keeps containers outside this unit, so stopping it does not stop them.
+ExecStopPost=-/usr/bin/podman rm --all --force --time 0 --filter label=radci-job
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
