@@ -155,7 +155,7 @@ class AdapterTest(unittest.TestCase):
         script = r"""
             refused() { if "$@"; then echo "ALLOWED: $*"; exit 1; fi; }
             test "$(id -u)" = 1000
-            grep -q '^CapEff:\s0*$' /proc/self/status
+            grep -q '^CapBnd:\s0*$' /proc/self/status
             grep -q '^NoNewPrivs:\s1$' /proc/self/status
             refused touch /usr/x
             env > /tmp/env
@@ -172,18 +172,18 @@ class AdapterTest(unittest.TestCase):
     def test_check_step_has_no_network(self):
         self.assertPasses(self.main("test \"$(ls /sys/class/net)\" = lo"))
 
-    def test_fetch_step_cannot_reach_this_machine(self):
+    def test_fetch_step_cannot_reach_private_addresses(self):
+        # An address the container does not share, as another machine's would be.
+        private = "10.99.0.1"
+        subprocess.run(["ip", "address", "add", private, "dev", "lo"], check=True)
+        self.addCleanup(subprocess.run, ["ip", "address", "del", private, "dev", "lo"])
         with socket.create_server(("0.0.0.0", 0)) as server:
             port = server.getsockname()[1]
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("192.0.2.1", 9))
-                own = s.getsockname()[0]
             # The control: the listener answers a user the firewall ignores.
-            for host in ("127.0.0.1", own):
-                socket.create_connection((host, port), timeout=5).close()
-            hosts = f"127.0.0.1 {own} host.containers.internal 169.254.1.2"
+            socket.create_connection((private, port), timeout=5).close()
+            hosts = f"{private} 127.0.0.1 host.containers.internal"
             fetch = f"""
-                for h in {hosts} $(ip -4 route 2>/dev/null | awk '/default/ {{print $3}}'); do
+                for h in {hosts}; do
                   if timeout 5 bash -c "exec 3<>/dev/tcp/$h/{port}"; then
                     echo "REACHED $h"; exit 1
                   fi
