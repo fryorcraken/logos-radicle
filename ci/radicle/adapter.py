@@ -114,8 +114,9 @@ class Job:
                 "--read-only", "--tmpfs", "/tmp:rw,exec,mode=1777,size=2g",
                 "--memory", c["memory"], "--memory-swap", c["memory"],
                 "--cpus", str(c["cpus"]), "--pids-limit", str(c["pids"]),
-                # podman's own limit still applies if this process is killed.
-                "--timeout", str(max(1, int(left))),
+                # For when this process is killed. Later than the deadline, because
+                # podman's kill looks like a check that failed.
+                "--timeout", str(int(left) + 30),
                 "--volume", f"{self.name}:/work",
                 "--volume", f"radci-cache-{lane}:/cache",
                 "--env", "HOME=/tmp", "--workdir", "/work",
