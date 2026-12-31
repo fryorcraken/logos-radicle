@@ -4,7 +4,7 @@
 //! ## Why `git` is a setting and not just a detail
 //!
 //! Radicle's local git transport does not implement pack protocol in-process.
-//! `radicle-0.25.1/src/storage/git/transport/local.rs:53` spawns the binary:
+//! `radicle-0.26.0/src/storage/git/transport/local.rs:53` spawns the binary:
 //!
 //! ```text
 //! let mut cmd = process::Command::new("git");
@@ -85,7 +85,7 @@ pub fn git_probe(candidate: &str) -> String {
 /// than at the moment the user pushes their first patch.
 ///
 /// Note this deliberately does NOT go through `radicle::git::version()`
-/// (`git.rs:133`). That helper is public and would validate *whatever `PATH`
+/// (`git/version.rs:67`). That helper is public and would validate *whatever `PATH`
 /// currently resolves*, not the specific candidate handed to it — so it cannot
 /// answer the question this function is asked.
 fn probe_inner(candidate: &str) -> Result<(String, String), String> {

@@ -171,7 +171,7 @@ fn the_reported_identity_is_the_one_actually_on_disk() {
 ///
 /// There are **two** guards against a second init: this module's, and the
 /// crate's own — `Keystore::init` returns `Error::AlreadyInitialized`
-/// (`radicle-crypto-0.19.0/src/ssh/keystore.rs:121-133`). So "the second call
+/// (`radicle-crypto-0.20.0/src/ssh/keystore.rs:124-136`). So "the second call
 /// errored" is true with our guard deleted, and an earlier version of this test
 /// asserted exactly that and passed against a build with no guard at all.
 ///
@@ -365,7 +365,7 @@ fn a_bad_alias_is_refused_and_creates_nothing() {
 // The half-created home.
 //
 // `Profile::init` writes the keystore first and then runs seven more fallible
-// steps (radicle-0.25.1/src/profile.rs:240-266). Any of them failing leaves key
+// steps (radicle-0.26.0/src/profile.rs:246-272). Any of them failing leaves key
 // files on disk with no profile around them. A two-state check would call that
 // home occupied for ever, and with no `force` it would be permanently
 // uncompletable — the guard protecting a stub that was never an identity.
@@ -484,7 +484,7 @@ fn removing_the_key_material_the_message_names_makes_the_home_usable_again() {
 /// `storage/` cannot be the completeness marker, and this pins why.
 ///
 /// `Home::new` creates all four subdirectories — `storage`, `keys`, `node`,
-/// `cobs` — before any key is written (`profile.rs:595-599`). So `storage/` is
+/// `cobs` — before any key is written (`profile.rs:607-611`). So `storage/` is
 /// present in the half-created state too, and a version of `home_state` keyed
 /// on it would classify every broken home as complete: the exact bug, restored.
 ///

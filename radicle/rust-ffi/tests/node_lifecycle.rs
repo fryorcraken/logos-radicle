@@ -158,7 +158,7 @@ fn a_node_starts_answers_its_socket_and_stops() {
         // A started node reports both halves of its state, and the socket it is
         // on. Note this pair does NOT prove that `start` waits for the socket:
         // deleting the wait entirely leaves these green, because `Runtime::init`
-        // binds the socket before it returns (`runtime.rs:249`), so it is
+        // binds the socket before it returns (`runtime.rs:247`), so it is
         // already answering by the time this line runs. Verified by mutation,
         // and recorded so nobody reads these as covering the wait — see
         // `a_node_that_cannot_bind_reports_failure_and_registers_nothing`.
@@ -240,7 +240,7 @@ fn a_node_that_cannot_bind_reports_failure_and_registers_nothing() {
     // **No test in this file reaches that branch, and that is a property of the
     // code rather than a gap to fill.** Getting there needs a node whose `init`
     // SUCCEEDED — so the socket is bound and answering, since `init` binds it
-    // (`runtime.rs:249`) — and which then stops answering within
+    // (`runtime.rs:247`) — and which then stops answering within
     // `START_TIMEOUT`. No input to `start` produces that: every way to make a
     // start fail from outside fails earlier, inside `init`. It is the half-dead
     // shape, and it arrives from a panicking reactor rather than from anything a
@@ -252,7 +252,7 @@ fn a_node_that_cannot_bind_reports_failure_and_registers_nothing() {
     // **What this does NOT cover is the wait for the socket**, and that is worth
     // stating because it is what the test was originally written for and does
     // not do. `Runtime::init` binds the control socket itself
-    // (`runtime.rs:249`), so an unbindable path fails inside `init` and returns
+    // (`runtime.rs:247`), so an unbindable path fails inside `init` and returns
     // long before the wait is reached — verified by mutation: deleting the wait
     // leaves this green.
     //
@@ -633,7 +633,7 @@ fn a_failed_start_leaves_no_node_registered_behind_it() {
     // **This was written to cover `start_inner`'s `!up` cleanup branch and does
     // not reach it**, which is worth recording rather than quietly leaving: a
     // `panic!` in that branch leaves this test green. `Runtime::init` binds the
-    // socket last (`runtime.rs:249`), so an occupied path fails inside `init`
+    // socket last (`runtime.rs:247`), so an occupied path fails inside `init`
     // just as a nonexistent directory does, before any `Node` exists. See the
     // longer note in `a_node_that_cannot_bind_reports_failure_and_registers_
     // nothing` for why that branch is unreachable from outside at all.
