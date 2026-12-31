@@ -40,57 +40,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: metadata.json is valid and self-consistent
-        run: |
-          set -eu
-          for dir in radicle radicle-ui; do
-            meta="$dir/metadata.json"
-            python3 - "$meta" <<'PY'
-          import json, sys
-          path = sys.argv[1]
-          with open(path) as fh:
-              meta = json.load(fh)
-
-          for key in ("name", "version", "type", "main"):
-              assert key in meta, f"{path}: missing '{key}'"
-
-          # `name` is used as a C identifier by the generated glue.
-          name = meta["name"]
-          assert name.isidentifier(), f"{path}: name '{name}' is not a valid C identifier"
-
-          if meta["type"] == "core":
-              # Basecamp resolves a core module's entry point as <name>_plugin.
-              assert meta["main"] == f"{name}_plugin", \
-                  f"{path}: main must be '{name}_plugin', got '{meta['main']}'"
-
-          if meta["type"] == "ui_qml":
-              # A ui_qml plugin with no `view` is silently skipped by basecamp
-              # — the app appears in the sidebar and clicking it does nothing.
-              assert meta.get("view"), f"{path}: ui_qml requires 'view'"
-              assert meta.get("icon"), f"{path}: ui_qml requires 'icon'"
-
-          print(f"{path}: ok ({meta['type']})")
-          PY
-          done
-
-      - name: UI declares the core module as a dependency, at the same version
-        run: |
-          python3 - <<'PY'
-          import json
-          core = json.load(open("radicle/metadata.json"))
-          ui   = json.load(open("radicle-ui/metadata.json"))
-          assert core["name"] in ui["dependencies"], \
-              f"radicle-ui must declare '{core['name']}' in dependencies"
-          # The two ship as a pair from one tag, and the catalog references
-          # them by version, so a bump that touches only one file publishes a
-          # mismatched pair. The step above loads both files already; two
-          # release commit messages have claimed this check existed when it
-          # did not.
-          assert core["version"] == ui["version"], \
-              (f"module versions disagree: radicle {core['version']} vs "
-               f"radicle_ui {ui['version']} — bump both")
-          print(f"ok: radicle-ui depends on {core['name']}, both at {core['version']}")
-          PY
+      - name: metadata.json is valid, and the two modules agree
+        run: python3 .github/scripts/check-metadata.py
 
       # The scaffold release, the module-builder tag and the sitometres version
       # are each written in several files that different tools read. A copy
@@ -100,40 +51,8 @@ jobs:
       - name: every copy of a Logos stack pin names the same version
         run: python3 .github/scripts/check-stack-pins.py
 
-      - name: no QML component shadows a Qt built-in
-        run: |
-          set -eu
-          # A local Foo.qml whose name matches a QtQuick(.Controls) type is
-          # silently ignored — the built-in wins and the failure surfaces much
-          # later as "Cannot assign to non-existent property".
-          reserved="TabBar SearchField Button Label TextField ComboBox ScrollView
-                    StackView Page Pane Frame Control Popup Menu Dialog Slider
-                    Switch CheckBox RadioButton ToolBar SpinBox Drawer Action
-                    Item Text Rectangle Image Row Column Grid Flow Repeater"
-          fail=0
-          for f in radicle-ui/src/qml/*.qml; do
-            n=$(basename "$f" .qml)
-            for r in $reserved; do
-              if [ "$n" = "$r" ]; then
-                echo "::error file=$f::'$n' shadows the Qt built-in type of the same name — rename it"
-                fail=1
-              fi
-            done
-          done
-          [ "$fail" -eq 0 ] && echo "ok: no shadowed component names"
-
-      - name: every QML file importing layouts declares the import
-        run: |
-          set -eu
-          fail=0
-          for f in radicle-ui/src/qml/*.qml; do
-            if grep -qE '\b(ColumnLayout|RowLayout|GridLayout|StackLayout|Layout\.)' "$f" \
-               && ! grep -q 'import QtQuick.Layouts' "$f"; then
-              echo "::error file=$f::uses a Layout type without 'import QtQuick.Layouts'"
-              fail=1
-            fi
-          done
-          [ "$fail" -eq 0 ] && echo "ok: layout imports present"
+      - name: QML names and layout imports
+        run: sh .github/scripts/check-qml-conventions.sh
 
       # The OpenSpec CLI below declares `engines: node >= 22.20.0`, and the
       # runner's preinstalled Node is not a version this repo chose. 24 rather
