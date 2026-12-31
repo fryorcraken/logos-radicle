@@ -1,0 +1,39 @@
+name: Radicle CI machine
+
+# Tests ci/radicle/: installs it on a throwaway Fedora with systemd, sends it
+# pushes and patches over real Radicle nodes, and uninstalls it. Only when those
+# files change, because it builds Radicle from source.
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["ci/radicle/**", ".github/workflows/radicle-ci.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fedora:
+    name: Install, run and uninstall on Fedora
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start a Fedora machine
+        run: |
+          set -eu
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo podman build -q -t fedora-machine - < ci/radicle/tests/fedora.Containerfile
+          # Volumes, because podman inside cannot stack its images on an overlay.
+          sudo podman run -d --name machine --privileged --systemd=always \
+            -v /home -v /var/lib/containers -v /var/tmp -v "$PWD:/src:ro" fedora-machine
+          sudo podman exec machine systemctl is-system-running --wait || true
+
+      - name: Install, run and uninstall
+        run: sudo podman exec machine /src/ci/radicle/tests/system-test.sh /src

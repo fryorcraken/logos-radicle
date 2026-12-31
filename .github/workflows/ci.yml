@@ -31,6 +31,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ci/radicle/check.sh runs the checks of the lint, qml and rust jobs for
+  # patches on Radicle. Add a check to both, or it does not cover those.
+
   # Fast structural checks. These need no Nix and no Qt, so they fail in
   # seconds rather than after a full toolchain build.
   lint:

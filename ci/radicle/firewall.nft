@@ -1,0 +1,44 @@
+# What the CI user may connect to: the public internet and nothing else.
+#
+# install.sh fills in the two @…@ names and radci-firewall.service loads the
+# result. It covers the CI node, the job containers' network (podman's pasta
+# runs as the CI user) and the user's subordinate ids. No rule here touches any
+# other user's traffic.
+#
+# adapter.py refuses to run a job unless it meets this exact kind of refusal
+# (admin-prohibited), so keep the reject type and the loopback rule.
+
+table inet radci
+delete table inet radci
+
+table inet radci {
+  set private4 {
+    type ipv4_addr
+    flags interval
+    elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16,
+                 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 }
+  }
+
+  set private6 {
+    type ipv6_addr
+    flags interval
+    elements = { ::/127, ::ffff:0:0/96, 64:ff9b::/96, fc00::/7, fe80::/10, ff00::/8 }
+  }
+
+  # Matching the user first matters: the kernel's own replies belong to no user,
+  # and a "not this user, so accept" rule would let them fall through to a reject.
+  chain output {
+    type filter hook output priority filter; policy accept;
+    meta skuid { @UIDS@ } jump ci
+  }
+
+  chain ci {
+    # The Radicle node this machine follows, and the system's DNS servers.
+@ALLOW@
+
+    # `local` is every address of this machine, public ones included.
+    fib daddr type local reject with icmpx admin-prohibited
+    ip daddr @private4 reject with icmpx admin-prohibited
+    ip6 daddr @private6 reject with icmpx admin-prohibited
+  }
+}

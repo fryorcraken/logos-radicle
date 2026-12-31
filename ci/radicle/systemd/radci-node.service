@@ -1,0 +1,11 @@
+[Unit]
+Description=Radicle node of the CI user
+
+[Service]
+Environment=PATH=/usr/local/lib/radci/bin:/usr/bin:/bin RAD_PASSPHRASE=
+ExecStart=/usr/local/lib/radci/bin/radicle-node --force
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
