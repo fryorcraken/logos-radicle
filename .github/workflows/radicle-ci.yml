@@ -33,7 +33,12 @@ jobs:
           # Volumes, because podman inside cannot stack its images on an overlay.
           sudo podman run -d --name machine --privileged --systemd=always \
             -v /home -v /var/lib/containers -v /var/tmp -v "$PWD:/src:ro" fedora-machine
-          sudo podman exec machine systemctl is-system-running --wait || true
+          # `degraded` is fine: a container lacks some of a machine's devices.
+          until sudo podman exec machine systemctl is-system-running --wait; do
+            sudo podman exec machine systemctl is-system-running | grep -q degraded && break
+            sleep 1
+          done
+          sudo podman exec machine systemctl --failed --no-pager
 
       - name: Install, run and uninstall
         run: sudo podman exec machine /src/ci/radicle/tests/system-test.sh /src

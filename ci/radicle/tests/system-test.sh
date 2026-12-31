@@ -8,7 +8,7 @@
 #
 # Three more Radicle nodes run here as root: the maintainer, whom the CI machine
 # follows, an agent it trusts, and a stranger it does not.
-set -euo pipefail
+set -Eeuo pipefail
 
 source=$(realpath "$1")
 installer=$source/ci/radicle/install.sh
@@ -28,7 +28,8 @@ as() { local who=$1; shift; RAD_HOME=$lab/$who PATH=/opt/lab-tools:$PATH "$@"; }
 machine_state() {
   cut -d: -f1 /etc/passwd /etc/group /etc/subuid /etc/subgid
   nft list tables
-  find /etc /usr/local /home /var/lib/systemd/linger -xdev \
+  ls /var/lib/systemd/linger 2>/dev/null || true
+  find /etc /usr/local /home -xdev \
     ! -path '/etc/passwd*' ! -path '/etc/shadow*' ! -path '/etc/group*' \
     ! -path '/etc/gshadow*' ! -path '/etc/sub?id*' ! -path '/etc/.pwd.lock' \
     ! -path '/etc/containers*' 2>/dev/null | sort
@@ -47,6 +48,7 @@ cleanup() {
   exit $code
 }
 trap cleanup EXIT
+trap 'echo "FAILED at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 start_node() {
   local who=$1 listen=$2
